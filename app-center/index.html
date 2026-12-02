@@ -45,13 +45,29 @@ form{display:grid;gap:10px}
 label{font-size:12px;color:var(--muted);display:grid;gap:4px}
 .row{display:flex;gap:8px;justify-content:flex-end}
 .empty{color:var(--muted);padding:20px;text-align:center}
+.ico{overflow:hidden}.ico img{width:100%;height:100%;object-fit:contain;background:#fff;padding:5px}
+.cmd{font:12px ui-monospace,Consolas,monospace;color:var(--accent)}
+#pal{position:fixed;inset:0;background:#000b;backdrop-filter:blur(4px);display:none;align-items:flex-start;justify-content:center;padding:10vh 16px;z-index:50}
+#pal.on{display:flex}
+.pbox{width:min(640px,100%);background:var(--panel);border:1px solid var(--accent);border-radius:16px;box-shadow:0 0 0 1px var(--accent),0 0 40px #4f8cff55;overflow:hidden;animation:pop .14s ease-out}
+@keyframes pop{from{transform:scale(.96);opacity:0}}
+.pin-in{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.pin-in b{color:var(--accent);font:700 22px ui-monospace,Consolas,monospace}
+#pq{flex:1;border:0;background:none;font:600 20px ui-monospace,Consolas,monospace;padding:4px;outline:none}
+#pl{max-height:55vh;overflow:auto;padding:6px}
+.pi{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
+.pi .ico{width:48px;height:48px;border-radius:10px}
+.pi.sel{background:color-mix(in srgb,var(--accent) 18%,transparent);border-color:var(--accent)}
+.pi .k{margin-left:auto;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.pfoot{display:flex;gap:14px;justify-content:center;padding:8px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
 <header>
   <div><h1>AI Tool <span>Center</span></h1><div class="sub">One launchpad for every tool we run.</div></div>
   <div class="bar">
-    <input id="q" placeholder="Search tools…  ( / )">
+    <input id="q" placeholder="Search tools…  ( / for commands)">
+    <button id="cmdbtn" title="Command bar (/ or Ctrl+K)">⌘ /</button>
     <button class="primary" id="add">+ Add tool</button>
     <button id="exp" title="Export JSON">Export</button>
     <button id="imp" title="Import JSON">Import</button>
@@ -68,6 +84,8 @@ label{font-size:12px;color:var(--muted);display:grid;gap:4px}
   <h3 style="margin:0" id="dlgT">Add tool</h3>
   <label>Name<input name="name" required></label>
   <label>URL<input name="url" type="url" required placeholder="https://"></label>
+  <label>Command (no slash)<input name="cmd" placeholder="auto from name"></label>
+  <label>Thumbnail image URL<input name="img" placeholder="blank = auto logo from site"></label>
   <label>Category<input name="cat" list="cats" required></label>
   <datalist id="cats"></datalist>
   <label>What we use it for<textarea name="desc" rows="2"></textarea></label>
@@ -75,6 +93,7 @@ label{font-size:12px;color:var(--muted);display:grid;gap:4px}
   <label>Monthly cost ($)<input name="cost" type="number" min="0" step="0.01" value="0"></label>
   <div class="row"><button type="button" id="del" style="margin-right:auto;color:#ef4444">Delete</button><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
 </form></dialog>
+<div id="pal"><div class="pbox"><div class="pin-in"><b>/</b><input id="pq" autocomplete="off" spellcheck="false" placeholder="type a command…"></div><div id="pl"></div><div class="pfoot"><span>↑↓ select</span><span>Enter launch</span><span>1–9 quick pick</span><span>Esc close</span></div></div></div>
 <input type="file" id="file" accept="application/json" hidden>
 
 <script>
@@ -103,9 +122,14 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 const safeUrl=u=>/^https?:\/\//i.test(u)?u:'#';
+const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,'');
+const cmdOf=t=>t.cmd||slug(t.name);
+function thumb(t){const fb=`<span>${esc(t.name[0])}</span>`;let src=t.img;
+ if(!src){try{src='https://www.google.com/s2/favicons?sz=128&domain='+new URL(t.url).hostname}catch(e){}}
+ return `<div class="ico" style="background:${color(t.name)}">${src&&/^https?:/i.test(src)?`<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${esc(t.name[0])}'))">`:fb}</div>`}
 function card(t){return `<div class="card">
- <div class="top"><div class="ico" style="background:${color(t.name)}">${esc(t.name[0])}</div>
- <div><div class="name">${esc(t.name)}</div><div class="cat">${esc(t.cat)}${t.cost>0?' · $'+(+t.cost).toFixed(0)+'/mo':''}</div></div></div>
+ <div class="top">${thumb(t)}
+ <div><div class="name">${esc(t.name)}</div><div class="cmd">/${esc(cmdOf(t))}</div><div class="cat">${esc(t.cat)}${t.cost>0?' · $'+(+t.cost).toFixed(0)+'/mo':''}</div></div></div>
  <span class="status ${t.status==='live'?'live':''}">${{live:'Live',setup:'Needs setup',trial:'Trial'}[t.status]||t.status}</span>
  <div class="desc">${esc(t.desc)}</div>
  <div class="acts"><a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" data-open="${t.id}">Open</a>
@@ -128,7 +152,7 @@ function render(){
 function openDlg(t){editId=t?t.id:null;const f=document.getElementById('f');
  document.getElementById('dlgT').textContent=t?'Edit tool':'Add tool';
  document.getElementById('del').style.display=t?'':'none';
- ['name','url','cat','desc','status','cost'].forEach(k=>f[k].value=t?t[k]:(k==='status'?'live':k==='cost'?0:''));
+ ['name','url','cat','desc','status','cost','cmd','img'].forEach(k=>f[k].value=t?t[k]:(k==='status'?'live':k==='cost'?0:k==='cmd'?'':''));
  document.getElementById('dlg').showModal();}
 document.addEventListener('click',e=>{const d=e.target.dataset;
  if(d.cat){cat=d.cat;render()}
@@ -137,12 +161,38 @@ document.addEventListener('click',e=>{const d=e.target.dataset;
  if(d.open){const t=S.tools.find(x=>x.id===d.open);t.uses++;save()}});
 document.getElementById('dlg').addEventListener('close',()=>{
  if(document.getElementById('dlg').returnValue!=='ok')return;const f=document.getElementById('f');
- const v={name:f.name.value.trim(),url:f.url.value.trim(),cat:f.cat.value.trim(),desc:f.desc.value.trim(),status:f.status.value,cost:+f.cost.value||0};
+ const v={name:f.name.value.trim(),url:f.url.value.trim(),cat:f.cat.value.trim(),desc:f.desc.value.trim(),status:f.status.value,cost:+f.cost.value||0,cmd:slug(f.cmd.value||f.name.value),img:f.img.value.trim()};
  if(editId)Object.assign(S.tools.find(x=>x.id===editId),v);else S.tools.push({id:'t'+Date.now(),pin:false,uses:0,...v});save();render()});
 document.getElementById('del').onclick=()=>{if(confirm('Delete this tool?')){S.tools=S.tools.filter(x=>x.id!==editId);save();render();document.getElementById('dlg').close()}};
+document.getElementById('cmdbtn').onclick=pOpen;
 document.getElementById('add').onclick=()=>openDlg();
 document.getElementById('q').oninput=render;
-document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){e.preventDefault();document.getElementById('q').focus()}});
+const SYS=[
+ {sys:1,name:'Add tool',cmd:'add',cat:'System',desc:'Add a new tool to the center',run:()=>openDlg()},
+ {sys:1,name:'Toggle theme',cmd:'theme',cat:'System',desc:'Switch light / dark',run:()=>document.getElementById('theme').click()},
+ {sys:1,name:'Export list',cmd:'export',cat:'System',desc:'Download tools as JSON',run:()=>document.getElementById('exp').click()},
+ {sys:1,name:'Open all pinned',cmd:'pinned',cat:'System',desc:'Launch every ★ tool at once',run:()=>S.tools.filter(t=>t.pin).forEach(launch)}];
+const pal=document.getElementById('pal'),pq=document.getElementById('pq'),pl=document.getElementById('pl');let pItems=[],pSel=0;
+function launch(t){t.uses++;save();window.open(safeUrl(t.url),'_blank','noopener')}
+function pRender(){const q=slug(pq.value);
+ const all=[...S.tools,...SYS].map(t=>{const c=cmdOf(t),n=slug(t.name);const sc=!q?1:c.startsWith(q)?3:n.includes(q)||c.includes(q)?2:slug(t.cat+t.desc).includes(q)?1:0;return{t,sc}}).filter(x=>x.sc);
+ all.sort((a,b)=>b.sc-a.sc||(b.t.pin?1:0)-(a.t.pin?1:0)||(b.t.uses||0)-(a.t.uses||0));
+ pItems=all.map(x=>x.t).slice(0,30);pSel=Math.min(pSel,Math.max(0,pItems.length-1));
+ pl.innerHTML=pItems.map((t,i)=>`<div class="pi ${i===pSel?'sel':''}" data-pi="${i}">${t.sys?`<div class="ico" style="background:#334155">⚙</div>`:thumb(t)}<div><div class="name">${esc(t.name)} <span class="cmd">/${esc(cmdOf(t))}</span></div><div class="cat">${esc(t.desc||t.cat)}</div></div>${i<9?`<span class="k">${i+1}</span>`:''}</div>`).join('')||'<div class="empty">No command. Try /add</div>';
+ pl.querySelector('.sel')?.scrollIntoView({block:'nearest'})}
+function pOpen(){pq.value='';pSel=0;pal.classList.add('on');pRender();pq.focus()}
+function pClose(){pal.classList.remove('on')}
+function pRun(i){const t=pItems[i];if(!t)return;pClose();t.sys?t.run():(launch(t),render())}
+pq.oninput=()=>{pSel=0;pRender()};
+pq.onkeydown=e=>{if(e.key==='ArrowDown'){pSel=(pSel+1)%Math.max(1,pItems.length);pRender();e.preventDefault()}
+ else if(e.key==='ArrowUp'){pSel=(pSel-1+pItems.length)%Math.max(1,pItems.length);pRender();e.preventDefault()}
+ else if(e.key==='Enter')pRun(pSel);else if(e.key==='Escape')pClose();
+ else if(/^[1-9]$/.test(e.key)&&!pq.value.match(/\d$/)&&pItems[+e.key-1]&&e.altKey===false&&pq.value===''){e.preventDefault();pRun(+e.key-1)}};
+pl.onclick=e=>{const el=e.target.closest('[data-pi]');if(el)pRun(+el.dataset.pi)};
+pal.onclick=e=>{if(e.target===pal)pClose()};
+document.addEventListener('keydown',e=>{const tag=document.activeElement.tagName;
+ if((e.key==='/'&&tag!=='INPUT'&&tag!=='TEXTAREA')||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();pOpen()}});
+document.getElementById('q').addEventListener('input',e=>{if(e.target.value.startsWith('/')){e.target.value='';render();pOpen()}});
 document.getElementById('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='ai-tools.json';a.click()};
 document.getElementById('imp').onclick=()=>document.getElementById('file').click();
 document.getElementById('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.tools))throw 0;S=d;save();render()}catch(_){alert('Invalid file')}};

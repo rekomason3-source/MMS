@@ -35,6 +35,7 @@ Single-page launchpad for every AI/business tool we run — `app-center/index.ht
 | Launch | One-click open, grouped by category, pinned favorites |
 | Manage | Add / edit / delete tools, status (Live / Needs setup / Trial), monthly cost |
 | Track | Totals for tools, live count, monthly spend; most-used float to top |
+| Command bar | Press `/` or Ctrl+K: type `/canva`, `/claude`, etc. Thumbnails, ↑↓ + Enter, 1–9 quick pick, system commands (`/add`, `/theme`, `/export`, `/pinned`) |
 | Portable | Export / Import JSON to move your list between PCs |
 
 **Run:** double-click `app-center/launch-app-center.bat` (Windows), or open `index.html` in any browser. Data saves in that browser. Press `/` to search.
