@@ -39,3 +39,19 @@ Single-page launchpad for every AI/business tool we run — `app-center/index.ht
 | Portable | Export / Import JSON to move your list between PCs |
 
 **Run:** double-click `app-center/launch-app-center.bat` (Windows), or open `index.html` in any browser. Data saves in that browser. Press `/` to search.
+
+---
+
+# Action Commands (Claude Code)
+
+Type these in a Claude Code session opened on this repo (start a new session after pulling to load them).
+
+| Command | Does | Uses | Safety |
+|---|---|---|---|
+| `/sales-report [week]` | Sales summary, top items, slow movers, reorder watch | Spruce export in Google Drive | Read-only |
+| `/yt-ideas [topic]` | 5 ranked video ideas, titles, outline | vidIQ | Read-only |
+| `/social-post <promo>` | Captions per platform + Canva graphic draft | Canva | Draft only |
+| `/email-blast <offer>` | Scored subject lines + email saved as draft | Constant Contact | Draft only, never sends |
+| `/tool-audit` | Keep / cut / upgrade calls on the tool stack | Tool Center list | Advice only |
+
+Files live in `.claude/skills/<command>/SKILL.md` — edit them to change behavior.
