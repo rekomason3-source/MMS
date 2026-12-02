@@ -23,3 +23,18 @@ Quick setup to access ECI Spruce POS as a desktop app on Windows.
 | `launch-spruce.bat` | Main launcher script (set your URL here) |
 | `launch-spruce.vbs` | Silent wrapper so no console window flashes |
 | `create-desktop-shortcut.bat` | Run once to create the Desktop shortcut |
+
+---
+
+# AI Tool Center
+
+Single-page launchpad for every AI/business tool we run — `app-center/index.html`.
+
+| Feature | Detail |
+|---|---|
+| Launch | One-click open, grouped by category, pinned favorites |
+| Manage | Add / edit / delete tools, status (Live / Needs setup / Trial), monthly cost |
+| Track | Totals for tools, live count, monthly spend; most-used float to top |
+| Portable | Export / Import JSON to move your list between PCs |
+
+**Run:** double-click `app-center/launch-app-center.bat` (Windows), or open `index.html` in any browser. Data saves in that browser. Press `/` to search.

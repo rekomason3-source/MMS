@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tool Center</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--text:#e8eaf0;--muted:#8b93a7;--accent:#4f8cff;--accent2:#22c55e;--warn:#f59e0b}
+:root[data-theme="light"]{--bg:#f5f6f8;--panel:#fff;--line:#e3e6ec;--text:#14171f;--muted:#5d6577;--accent:#2563eb;--accent2:#16a34a;--warn:#d97706}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:18px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:20px;margin:0}h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:13px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;flex:1;justify-content:flex-end}
+input,select,textarea{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit}
+#q{min-width:200px;flex:1;max-width:360px}
+button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.chip{padding:6px 12px;border-radius:999px;font-size:13px}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+section h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:22px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;position:relative}
+.card:hover{border-color:var(--accent)}
+.top{display:flex;gap:10px;align-items:center}
+.ico{width:38px;height:38px;border-radius:9px;display:grid;place-items:center;font-weight:700;color:#fff;flex:none}
+.name{font-weight:600}.cat{font-size:12px;color:var(--muted)}
+.desc{font-size:13px;color:var(--muted);flex:1}
+.acts{display:flex;gap:6px}
+.acts a{flex:1;text-align:center;text-decoration:none;background:var(--accent);color:#fff;border-radius:8px;padding:7px;font-size:13px}
+.acts button{padding:6px 9px;font-size:13px}
+.pin.on{color:var(--warn);border-color:var(--warn)}
+.status{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);align-self:flex-start}
+.status.live{color:var(--accent2);border-color:var(--accent2)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.stat b{font-size:22px;display:block}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;width:min(460px,calc(100% - 32px))}
+dialog::backdrop{background:#0008}
+form{display:grid;gap:10px}
+label{font-size:12px;color:var(--muted);display:grid;gap:4px}
+.row{display:flex;gap:8px;justify-content:flex-end}
+.empty{color:var(--muted);padding:20px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>AI Tool <span>Center</span></h1><div class="sub">One launchpad for every tool we run.</div></div>
+  <div class="bar">
+    <input id="q" placeholder="Search tools…  ( / )">
+    <button class="primary" id="add">+ Add tool</button>
+    <button id="exp" title="Export JSON">Export</button>
+    <button id="imp" title="Import JSON">Import</button>
+    <button id="theme">◐</button>
+  </div>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="chips" id="chips" style="margin-top:16px"></div>
+  <div id="out"></div>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="f">
+  <h3 style="margin:0" id="dlgT">Add tool</h3>
+  <label>Name<input name="name" required></label>
+  <label>URL<input name="url" type="url" required placeholder="https://"></label>
+  <label>Category<input name="cat" list="cats" required></label>
+  <datalist id="cats"></datalist>
+  <label>What we use it for<textarea name="desc" rows="2"></textarea></label>
+  <label>Status<select name="status"><option value="live">Live</option><option value="setup">Needs setup</option><option value="trial">Trial / evaluating</option></select></label>
+  <label>Monthly cost ($)<input name="cost" type="number" min="0" step="0.01" value="0"></label>
+  <div class="row"><button type="button" id="del" style="margin-right:auto;color:#ef4444">Delete</button><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
+</form></dialog>
+<input type="file" id="file" accept="application/json" hidden>
+
+<script>
+const KEY='aiToolCenter.v1';
+const SEED=[
+ ["Claude","https://claude.ai","AI Assistants","Writing, analysis, planning, automation builds","live"],
+ ["Claude Code","https://claude.ai/code","AI Assistants","Build tools, scripts, sites and automations","live"],
+ ["ChatGPT","https://chatgpt.com","AI Assistants","Second-opinion drafting and image gen","trial"],
+ ["Perplexity","https://www.perplexity.ai","Research","Fast sourced web research","trial"],
+ ["Zapier","https://zapier.com/app/home","Automation","Glue between apps — triggers & workflows","live"],
+ ["Google Drive","https://drive.google.com","Workspace","Files, sheets, shared docs","live"],
+ ["Gmail","https://mail.google.com","Workspace","Inbox","live"],
+ ["Canva","https://www.canva.com","Design & Content","Graphics, flyers, social posts, thumbnails","live"],
+ ["vidIQ","https://app.vidiq.com","Video & Social","YouTube keywords, titles, analytics","live"],
+ ["YouTube Studio","https://studio.youtube.com","Video & Social","Upload, schedule, analytics","live"],
+ ["CapCut","https://www.capcut.com","Video & Social","Quick video edits and captions","trial"],
+ ["ElevenLabs","https://elevenlabs.io","Video & Social","AI voiceovers","trial"],
+ ["Constant Contact","https://app.constantcontact.com","Marketing","Email campaigns and lists","live"],
+ ["Spruce POS","https://spruce.ecisolutions.com","Store Ops","Point of sale, inventory, sales reports","live"],
+];
+const COLORS=['#4f8cff','#22c55e','#f59e0b','#ef4444','#a855f7','#06b6d4','#ec4899','#84cc16'];
+let S, cat='All', editId=null;
+function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+ if(!S||!Array.isArray(S.tools)) S={tools:SEED.map((t,i)=>({id:'t'+i,name:t[0],url:t[1],cat:t[2],desc:t[3],status:t[4],cost:0,pin:i<3,uses:0}))};}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const color=n=>COLORS[[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
+const safeUrl=u=>/^https?:\/\//i.test(u)?u:'#';
+function card(t){return `<div class="card">
+ <div class="top"><div class="ico" style="background:${color(t.name)}">${esc(t.name[0])}</div>
+ <div><div class="name">${esc(t.name)}</div><div class="cat">${esc(t.cat)}${t.cost>0?' · $'+(+t.cost).toFixed(0)+'/mo':''}</div></div></div>
+ <span class="status ${t.status==='live'?'live':''}">${{live:'Live',setup:'Needs setup',trial:'Trial'}[t.status]||t.status}</span>
+ <div class="desc">${esc(t.desc)}</div>
+ <div class="acts"><a href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" data-open="${t.id}">Open</a>
+ <button class="pin ${t.pin?'on':''}" data-pin="${t.id}" title="Pin">★</button><button data-edit="${t.id}" title="Edit">✎</button></div></div>`}
+function render(){
+ const q=document.getElementById('q').value.toLowerCase();
+ const cats=['All',...new Set(S.tools.map(t=>t.cat))];
+ if(!cats.includes(cat))cat='All';
+ document.getElementById('chips').innerHTML=cats.map(c=>`<button class="chip ${c===cat?'on':''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+ document.getElementById('cats').innerHTML=cats.slice(1).map(c=>`<option value="${esc(c)}">`).join('');
+ const list=S.tools.filter(t=>(cat==='All'||t.cat===cat)&&(!q||(t.name+t.desc+t.cat).toLowerCase().includes(q)));
+ const cost=S.tools.reduce((a,t)=>a+(+t.cost||0),0);
+ document.getElementById('stats').innerHTML=[['Tools',S.tools.length],['Live',S.tools.filter(t=>t.status==='live').length],['Need setup / trial',S.tools.filter(t=>t.status!=='live').length],['Monthly spend','$'+cost.toFixed(0)]].map(s=>`<div class="stat"><span class="sub">${s[0]}</span><b>${s[1]}</b></div>`).join('');
+ let h='';const pins=list.filter(t=>t.pin);
+ if(pins.length&&!q&&cat==='All')h+=`<section><h2>★ Pinned</h2><div class="grid">${pins.map(card).join('')}</div></section>`;
+ const groups={};list.forEach(t=>(groups[t.cat]??=[]).push(t));
+ for(const g of Object.keys(groups).sort())h+=`<section><h2>${esc(g)}</h2><div class="grid">${groups[g].sort((a,b)=>b.uses-a.uses||a.name.localeCompare(b.name)).map(card).join('')}</div></section>`;
+ document.getElementById('out').innerHTML=h||'<div class="empty">No tools match.</div>';
+}
+function openDlg(t){editId=t?t.id:null;const f=document.getElementById('f');
+ document.getElementById('dlgT').textContent=t?'Edit tool':'Add tool';
+ document.getElementById('del').style.display=t?'':'none';
+ ['name','url','cat','desc','status','cost'].forEach(k=>f[k].value=t?t[k]:(k==='status'?'live':k==='cost'?0:''));
+ document.getElementById('dlg').showModal();}
+document.addEventListener('click',e=>{const d=e.target.dataset;
+ if(d.cat){cat=d.cat;render()}
+ if(d.pin){const t=S.tools.find(x=>x.id===d.pin);t.pin=!t.pin;save();render()}
+ if(d.edit)openDlg(S.tools.find(x=>x.id===d.edit));
+ if(d.open){const t=S.tools.find(x=>x.id===d.open);t.uses++;save()}});
+document.getElementById('dlg').addEventListener('close',()=>{
+ if(document.getElementById('dlg').returnValue!=='ok')return;const f=document.getElementById('f');
+ const v={name:f.name.value.trim(),url:f.url.value.trim(),cat:f.cat.value.trim(),desc:f.desc.value.trim(),status:f.status.value,cost:+f.cost.value||0};
+ if(editId)Object.assign(S.tools.find(x=>x.id===editId),v);else S.tools.push({id:'t'+Date.now(),pin:false,uses:0,...v});save();render()});
+document.getElementById('del').onclick=()=>{if(confirm('Delete this tool?')){S.tools=S.tools.filter(x=>x.id!==editId);save();render();document.getElementById('dlg').close()}};
+document.getElementById('add').onclick=()=>openDlg();
+document.getElementById('q').oninput=render;
+document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){e.preventDefault();document.getElementById('q').focus()}});
+document.getElementById('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='ai-tools.json';a.click()};
+document.getElementById('imp').onclick=()=>document.getElementById('file').click();
+document.getElementById('file').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.tools))throw 0;S=d;save();render()}catch(_){alert('Invalid file')}};
+const root=document.documentElement;try{const th=localStorage.getItem(KEY+'.theme');if(th)root.dataset.theme=th}catch(e){}
+document.getElementById('theme').onclick=()=>{root.dataset.theme=root.dataset.theme==='light'?'dark':'light';try{localStorage.setItem(KEY+'.theme',root.dataset.theme)}catch(e){}};
+load();render();
+</script>
+</body>
+</html>
