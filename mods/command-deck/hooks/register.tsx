@@ -13,6 +13,7 @@ const DECK = [
   { cmd: 'tool-audit', icon: '🧰', label: 'Tool Audit', hint: 'Keep / cut / upgrade', mode: 'fire' },
   { cmd: 'social-post', icon: '📣', label: 'Social Post', hint: 'Captions + Canva draft', mode: 'fill' },
   { cmd: 'email-blast', icon: '✉️', label: 'Email Blast', hint: 'Constant Contact draft', mode: 'fill' },
+  { cmd: 'idea', icon: '💡', label: 'New Idea', hint: 'Idea → working tool', mode: 'fill' },
 ] as const
 
 export const register: Register = on => {
@@ -48,7 +49,7 @@ export const register: Register = on => {
                   $.ui.toast(`▶ /${d.cmd} launched`)
                 } else {
                   await $.prompt.fill({ text: `/${d.cmd} ` })
-                  $.ui.toast(`/${d.cmd} — add what to promote, then Enter`)
+                  $.ui.toast(`/${d.cmd} — add details, then Enter`)
                 }
               }}
             >

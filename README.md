@@ -55,3 +55,16 @@ Type these in a Claude Code session opened on this repo (start a new session aft
 | `/tool-audit` | Keep / cut / upgrade calls on the tool stack | Tool Center list | Advice only |
 
 Files live in `.claude/skills/<command>/SKILL.md` — edit them to change behavior.
+
+---
+
+# Mods (Claude app add-ons)
+
+| Mod | Does |
+|---|---|
+| `mods/command-deck` | Side pane of one-tap action-command buttons, run counters, `/deck` to reopen |
+| `mods/mms-theme` | MMS brand look (navy `#10203F`, yellow `#FFDC0C`, white) in the Claude desktop & mobile apps |
+
+# Idea → Tool Pipeline
+
+Type `/idea <your idea>` (or tap 💡 in the Command Deck). Claude captures it, routes it to the smallest form that works (command → Zapier workflow → mod → page), scores it, builds a safe v1, and logs it in `ideas/IDEAS.md`.
