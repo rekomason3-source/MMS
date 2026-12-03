@@ -156,7 +156,12 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <label>Waste % <input type="number" id="waste" min="0" max="50"></label>
     </div>
     <div class="row">
+      <label>Window casing <select id="wincase"><option value="4side">4 sides (2H+2W, picture frame)</option><option value="3side">3 sides (2H+W, stool below)</option></select></label>
+      <label>Crown <select id="s-crown"></select></label>
+    </div>
+    <div class="row">
       <button class="b p" id="xlsx">Export Excel package</button>
+      <button class="b" id="spruce">Export Spruce / ECI CSV</button>
       <button class="b" id="printsum">Customer summary (PDF)</button>
     </div>
     <div id="takeoff"></div>
@@ -207,7 +212,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
    Edit SKUs / prices here. Anything not matched becomes "MMS REVIEW".
    ===================================================================== */
 const ADV = {
-  sheetDate: '2-06-26',
+  sheetDate: '2-18-26',  // prices checked against MMS_Advantage_SKU_list_2026-10-31.csv
   // 6/8 2-Panel Square Top, prehung 4-9/16, single bore, satin nickel hinge
   int68: {price:119.95, desc:'2 Panel Square Top Prehung, 4-9/16 Jamb, Single Bore, SN Hinge',
     sku:{18:{RH:'7200003',LH:'7200004'},24:{RH:'7200000',LH:'7200005'},28:{RH:'7200010',LH:'7200015'},30:{RH:'7200023',LH:'7200025'},32:{RH:'7200030',LH:'7200035'},36:{RH:'7200040',LH:'7200045'}}},
@@ -227,11 +232,11 @@ const ADV = {
   cased: {68:['4000008',39.95,'Economy Cased Opening Set 6/8 (fits up to 80×80)',80],80:['4000009',75.95,'Cased Opening 8/0 4-9/16 1x4 Set (fits up to 96×96)',96]},
   casedAdd69: {68:['1500153',19.95],80:['1500154',39.95]},
   windows: [
-    {w:32,h:72,sku:'5700101',price:259.95,name:'2/8 × 6/0',grid:{'2over2':['5700103',279.95],'4over4':['5700105',289.95]}},
+    {w:32,h:72,sku:'5700101',price:259.95,name:'2/8 × 6/0',grid:{'2over2':['5700103',269.95],'4over4':['5700105',279.95]}},
     {w:32,h:60,sku:'5700110',price:229.95,name:'2/8 × 5/0'},
     {w:32,h:36,sku:'5700113',price:159.95,name:'2/8 × 3/0'},
-    {w:36,h:48,sku:'5700120',price:195.95,name:'3/0 × 4/0'},
-    {w:48,h:12,sku:'5700130',price:164.95,name:'4/0 × 1/0 Fixed',fixed:true},
+    {w:36,h:48,sku:'5700120',price:209.95,name:'3/0 × 4/0'},
+    {w:48,h:12,sku:'5700130',price:129.95,name:'4/0 × 1/0 Fixed',fixed:true},
     {w:48,h:48,sku:'5700140',price:399.95,name:'4/0 × 4/0 Fixed Obscure Tempered',fixed:true}],
   hw: {SN:{name:'Noe Valley Mushroom SN',passage:['5600250',16.19],privacy:['5600260',17.09],dummy:['5600270',7.19],entry:['SPECIAL ORDER',23.99]},
        BLK:{name:'Noe Valley Mushroom BLK',passage:['5600200',19.79],privacy:['5600210',20.69],dummy:['5600220',8.99],entry:['SPECIAL ORDER',27.49]}},
@@ -245,6 +250,12 @@ const ADV = {
     {id:'b-mag7',name:'MDF Magnolia Base 7-1/4"',  sku:'4800285',lf:0.99,len:16,heightIn:7.25},
     {id:'b-l63', name:'PFJ L63e Base 5-1/4"',      sku:'2300125',lf:0.94,len:16,heightIn:5.25},
     {id:'b-554', name:'PFJ 554 Magnolia Base 5-1/4"',sku:'2000554',lf:0.94,len:16,heightIn:5.25}],
+  crown: [
+    {id:'none',  name:'No crown'},
+    {id:'cr-49', name:'MDF Crown 49 3-5/8"', sku:'3000082',lf:0.49,len:16},
+    {id:'cr-46', name:'MDF Crown 46 4-5/8"', sku:'3000085',lf:0.59,len:16},
+    {id:'cr-45', name:'MDF Crown 45 5-1/4"', sku:'3000077',lf:0.69,len:16},
+    {id:'cr-cove',name:'MDF 5" Cove Crown',  sku:'3002002',lf:0.79,len:16}],
   intStyles:[['adv2p','Advantage 2-Panel (Square Top 6/8 · Logan 8/0)'],['other','Other style — MMS REVIEW']],
   extStyles:[['logan','Advantage Logan 8/0 Ext Smooth (closeout)'],['vista','Advantage Vistagrande 6-Lite (closeout)'],['other','Other style — MMS REVIEW']],
   doorColors:[['Primed White','#f4f2ec'],['Black','#22252a'],['Navy','#26364f'],['Barn Red','#7c2a26'],['Sage','#7d8b6f'],['Oak Stain','#9a6a3a']],
@@ -269,6 +280,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const vv=s=>String(s).includes('VERIFY')?`<span class="v">${esc(s)}</span>`:esc(s);
 const casingP=()=>ADV.casing.find(c=>c.id===S.sel.casing)||ADV.casing[0];
 const baseP=()=>ADV.base.find(c=>c.id===S.sel.base)||ADV.base[0];
+const crownP=()=>ADV.crown.find(c=>c.id===(S.sel.crown||'none'))||ADV.crown[0];
 
 /* ============ GEOMETRY ============ */
 const k=()=>S.pxPerFt||20;
@@ -357,13 +369,15 @@ function takeoff(){
   // casing
   let casLF=0;const sets={68:0,80:0};
   for(const r of doors){if(!r.sides)continue;if(cas.set68&&r.H&&r.d.w<=36)sets[r.H]+=r.sides;else casLF+=r.sides*(2*r.d.h/12+r.d.w/12+0.5);}
-  for(const w of S.windows)casLF+=2*w.h/12+2*w.w/12+0.67;
+  const win3=S.winCase==='3side';for(const w of S.windows)casLF+=win3?2*w.h/12+w.w/12:2*w.h/12+2*w.w/12+0.67;
   for(const H of[68,80])if(sets[H]){const s=cas['set'+H];add(s[0],s[2],sets[H]*U,'SET',s[1],'One set per door side');}
   const casSticks=Math.ceil(casLF*wf/cas.len);if(casSticks)add(cas.sku,`${cas.name} - ${cas.len}'`,casSticks*cas.len*U,'LF',cas.lf,`${casSticks*U} pcs @ ${cas.len}' (windows + wide openings)`);
   // base
   const rooms=S.rooms.map(r=>{const per=perim(r.pts)/k(),ded=S.doors.filter(d=>onRoom(r,d)).reduce((a,d)=>a+d.w/12,0);return{name:r.name,area:Math.abs(area(r.pts))/k()**2,per,ded,base:Math.max(0,per-ded)};});
   const baseLF=rooms.reduce((a,r)=>a+r.base,0),baseSticks=Math.ceil(baseLF*wf/bas.len);
   if(baseSticks)add(bas.sku,`${bas.name} - ${bas.len}'`,baseSticks*bas.len*U,'LF',bas.lf,`${baseSticks*U} pcs @ ${bas.len}'`);
+  const cr=crownP(),crownLF=cr.sku?rooms.reduce((a,r)=>a+r.per,0):0,crownSticks=cr.sku?Math.ceil(crownLF*wf/cr.len):0;
+  if(crownSticks)add(cr.sku,`${cr.name} - ${cr.len}'`,crownSticks*cr.len*U,'LF',cr.lf,`${crownSticks*U} pcs @ ${cr.len}' (full room perimeter)`);
   // windows
   const wins=S.windows.map(w=>{const m=matchWindow(w);let sku=m?.sku,price=m?.price,name=m?.name;
     if(m?.grid&&S.sel.grid!=='none'){[sku,price]=m.grid[S.sel.grid];name+=S.sel.grid==='2over2'?' GBD 2/2':' GBD 4/4';}
@@ -375,7 +389,7 @@ function takeoff(){
   for(const w of wins)if(!w.m)verify.push({type:'Non-Stock',mark:w.mark,problem:`Window ${w.w}×${w.h} not on Advantage program.`,action:'Suggest stock size or special order'});
   if(S.legend.ext==='VERIFY'||S.legend.int==='VERIFY')verify.unshift({type:'Wall Legend',mark:'All',problem:'Wall-type legend not confirmed.',action:'Read plan legend for 2x4 / 2x6 walls'});
   const L=[...lines.values()];
-  return{doors,wins,rooms,verify,lines:L,casLF,baseLF,wf,U,cas,bas,
+  return{doors,wins,rooms,verify,lines:L,casLF,baseLF,crownLF,cr,wf,U,cas,bas,
     total:L.reduce((a,l)=>a+(l.price!=null?l.price*l.qty:0),0),unpriced:L.filter(l=>l.price==null).length,
     ext:doors.filter(d=>d.ext).length,int:doors.filter(d=>!d.ext).length};}
 
@@ -394,7 +408,7 @@ function renderTakeoff(){const T=takeoff(),G=doorGroups();let h='';
   h+=`<h3>Base by room</h3><table><tr><th>Room</th><th class="n">SF</th><th class="n">Perim</th><th class="n">− Openings</th><th class="n">Base LF</th></tr>`+
     T.rooms.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${f1(r.area)}</td><td class="n">${f1(r.per)}</td><td class="n">${f1(r.ded)}</td><td class="n">${f1(r.base)}</td></tr>`).join('')+
     `<tr class="tot"><td>Total</td><td class="n">${f1(T.rooms.reduce((a,r)=>a+r.area,0))}</td><td></td><td></td><td class="n">${f1(T.baseLF)}</td></tr></table>`;
-  h+=`<div class="note">Rules: interior opening = 2 casing sides, exterior = 1. Advantage 9e casing goes as sets for doors up to 3/0. Windows and wide openings are figured in LF. Base = room perimeter − openings. ${S.waste}% waste is added before rounding up to full lengths. Pricing comes from Advantage Sheets ${ADV.sheetDate} only. Nothing gets a price unless it matches that sheet.</div>`;
+  h+=`<div class="note">Rules: interior opening = 2 casing sides, exterior = 1. Advantage 9e casing goes as sets for doors up to 3/0. Windows and wide openings are figured in LF; window casing = ${S.winCase==='3side'?'3 sides (2H + W, stool/apron below)':'4 sides (2H + 2W, picture frame)'}. Crown = ${crownP().sku?'full room perimeter':'not included'}. Base = room perimeter − openings. ${S.waste}% waste is added before rounding up to full lengths. Pricing comes from Advantage Sheets ${ADV.sheetDate} only (checked against the 10-31-26 SKU list). Nothing gets a price unless it matches that sheet.</div>`;
   $('#takeoff').innerHTML=h;}
 
 /* ============ EXPORTS ============ */
@@ -407,12 +421,22 @@ $('#xlsx').onclick=()=>{const T=takeoff(),G=doorGroups(),U=T.U,job=S.job||'MMS J
   const s3=[['Issue Type','Plan Mark','Problem','Action']];T.verify.forEach(v=>s3.push([v.type,v.mark,v.problem,v.action]));
   const s4=[['Mark','Size','W (in)','H (in)','Sill (in)','Room(s)','Advantage MMS #'],...T.wins.map(w=>[w.mark,w.name,w.w,w.h,w.sill,w.rooms.join('/'),w.sku||'MMS REVIEW']),[],
     ['Room','SF','Perimeter LF','Opening deduct LF','Base LF'],...T.rooms.map(r=>[r.name,+r.area.toFixed(1),+r.per.toFixed(1),+r.ded.toFixed(1),+r.base.toFixed(1)]),[],
-    ['Casing',T.cas.name,'LF (non-set)',+T.casLF.toFixed(1)],['Base',T.bas.name,'LF',+T.baseLF.toFixed(1)],['Waste %',S.waste],['Units',U],['Wall legend','Ext '+S.legend.ext,'Int '+S.legend.int]];
+    ['Casing',T.cas.name,'LF (non-set)',+T.casLF.toFixed(1)],['Base',T.bas.name,'LF',+T.baseLF.toFixed(1)],['Crown',T.cr.name,'LF',+T.crownLF.toFixed(1)],['Window casing rule',S.winCase==='3side'?'3 sides (2H+W)':'4 sides (2H+2W)'],['Waste %',S.waste],['Units',U],['Wall legend','Ext '+S.legend.ext,'Int '+S.legend.int]];
   const name=`${job.replace(/[^\w\- ]+/g,'').trim()||'MMS_Job'}_Takeoff.xlsx`;
   if(window.XLSX){const wb=XLSX.utils.book_new();const sh=(rows,n,w)=>{const s=XLSX.utils.aoa_to_sheet(rows);s['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,s,n);};
     sh(s1,'01_Door_Takeoff',[6,9,9,22,10,12,34,22,11,13,14]);sh(s2,'02_Spruce_Prep',[16,60,8,6,10,10,36]);sh(s3,'03_Verify_List',[16,10,52,44]);sh(s4,'04_Windows_Trim',[14,30,10,10,10,24,16]);
     XLSX.writeFile(wb,name);status('Exported '+name);}
   else{const csv=[...s1,[],...s2,[],...s3].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name.replace('.xlsx','.csv');a.click();}};
+
+/* Spruce / ECI import CSV: column order matches the 812 Rocheblave export in the handoff files */
+$('#spruce').onclick=()=>{const T=takeoff(),job=S.job||'MMS Job';
+  const q=c=>{c=String(c??'');return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;};
+  const rows=[['Item','Description','Qnty','Qty U/M','Unit Price','Price U/M','Disc','Ext Amt','ItemSet']];
+  for(const l of T.lines){const rev=!/^\d{7}$/.test(l.code)||l.price==null;
+    const desc=l.desc+(l.notes?' - '+l.notes:'');
+    const pr=l.price??0;rows.push([rev?'REVIEW':l.code,desc,l.qty,l.um,pr,l.um,0,+(pr*l.qty).toFixed(2),rev?'Needs Review':'Good - Advantage']);}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
+  a.download=`${job.replace(/[^\w\- ]+/g,'').trim()||'MMS_Job'}_spruce_eci.csv`;a.click();status('Exported Spruce / ECI CSV - staff review before import');};
 
 function customerSummary(withImg){const T=takeoff(),mr=S.rooms.find(r=>r.id===S.mainRoom);
   const img=withImg&&renderer?(renderer.render(scene,camera),renderer.domElement.toDataURL('image/jpeg',.9)):'';
@@ -602,7 +626,7 @@ function selBind(id,opts,key){const el=$(id);el.innerHTML=opts.map(([v,l])=>`<op
 function refresh(){
   $('#scaleinfo').innerHTML=S.pxPerFt?`Scale set: <b>${f1(S.pxPerFt)} px/ft</b>`:'Scale is <b>not set</b>. Click <b>Set Scale</b> and measure a known dimension.';
   $('#scaleinfo').classList.toggle('warn',!S.pxPerFt);
-  $('#waste').value=S.waste;$('#units').value=S.units;$('#ptype').value=S.ptype;$('#ceil').value=S.ceil;$('#job').value=S.job||'';
+  $('#waste').value=S.waste;$('#wincase').value=S.winCase||'4side';$('#s-crown').value=S.sel.crown||'none';$('#units').value=S.units;$('#ptype').value=S.ptype;$('#ceil').value=S.ceil;$('#job').value=S.job||'';
   $('#lg-ext').value=S.legend.ext;$('#lg-int').value=S.legend.int;
   ['intStyle','extStyle','grid','casing','base'].forEach(k=>{const el=$('#s-'+k);if(el)el.value=S.sel[k];});
   $('#mainroom').innerHTML=S.rooms.length?S.rooms.map(r=>`<option value="${r.id}"${r.id===S.mainRoom?' selected':''}>${esc(r.name)}</option>`).join(''):'<option>— draw rooms on the plan first —</option>';
@@ -618,6 +642,9 @@ function renderQuote(){const T=takeoff();
 $('#lg-ext').onchange=e=>{snap();S.legend.ext=e.target.value;commit();showEditor();};
 $('#lg-int').onchange=e=>{snap();S.legend.int=e.target.value;commit();showEditor();};
 $('#waste').onchange=e=>{S.waste=+e.target.value||0;commit();};
+$('#wincase').onchange=e=>{S.winCase=e.target.value;commit();};
+$('#s-crown').innerHTML=ADV.crown.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+$('#s-crown').onchange=e=>{S.sel.crown=e.target.value;commit();};
 $('#units').onchange=e=>{S.units=Math.max(1,+e.target.value|0);commit();};
 $('#ptype').onchange=e=>{S.ptype=e.target.value;commit();};
 $('#job').onchange=e=>{S.job=e.target.value;save();};

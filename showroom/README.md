@@ -31,7 +31,15 @@ Cost is about $0.20–$1.00 per plan set, depending on page count; the app shows
 - Sizes normalize to `3068`, `2868`, `4068 PR`. Pocket, bifold and cased openings get no LH/RH.
 - Unclear swing = **VERIFY SWING**. Confidence is High/Medium/Low; status is Clean/Review/Verify.
 - Identical doors are grouped by size, swing, style, jamb and hardware, with their source marks listed.
-- **Pricing comes only from Advantage Sheets 2-06-26.** Unmatched items become `MMS REVIEW` lines with no price.
+- **Pricing comes only from Advantage Sheets 2-18-26**, checked against `MMS_Advantage_SKU_list_2026-10-31.csv`. Unmatched items become `MMS REVIEW` lines with no price.
+- **Window casing rule is set per job:** 4 sides (2H + 2W, picture frame) or 3 sides (2H + W, stool/apron below). Exports record which one was used.
+- **Crown** is optional (MDF Crown 49 / 46 / 45 / 5" Cove). When on, it is figured from the full room perimeter plus waste, in 16' sticks.
+
+## Spruce / ECI CSV
+**Export Spruce / ECI CSV** writes `Item, Description, Qnty, Qty U/M, Unit Price, Price U/M, Disc, Ext Amt, ItemSet`, the same column order as the 812 Rocheblave export.
+- Matched Advantage SKUs: ItemSet `Good - Advantage`.
+- Anything without a 7-digit MMS # (review items, special-order entry sets, non-stock windows): Item `REVIEW`, ItemSet `Needs Review`.
+- Staff reviews the file before importing it. The app never imports or sends anything.
 
 ## Updating products and prices
 Edit the `ADV` block at the top of the script in `index.html`: SKUs, prices, casing, base, windows and hardware.
