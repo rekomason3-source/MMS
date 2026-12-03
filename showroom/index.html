@@ -86,6 +86,14 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <label>PDF page <input type="number" id="page" value="1" min="1"></label>
       <button class="b" id="demo">Load demo plan</button>
     </div>
+    <h3>AI plan reader</h3>
+    <div class="row">
+      <label style="flex:1">Anthropic API key <input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off"></label>
+      <button class="b" id="ai-keysave">Save key</button>
+    </div>
+    <div class="row"><button class="b p" id="ai-read" disabled>Read plan with AI</button><span id="ai-cost" style="font-size:12px;color:var(--mute)"></span></div>
+    <div id="ai-out" class="note">Load a plan PDF, then click <b>Read plan with AI</b>. The AI reads the door schedule, window schedule and wall legend, and fills in the takeoff. Staff still verify every item.</div>
+    <div id="unplaced"></div>
     <h3>Wall legend (from plan)</h3>
     <div class="row">
       <label>Exterior walls <select id="lg-ext"><option>VERIFY</option><option>2x4</option><option>2x6</option></select></label>
@@ -250,7 +258,7 @@ const fresh=()=>({pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,ceil:8
   legend:{ext:'VERIFY',int:'VERIFY'},nextId:1,dn:1,wn:1,
   sel:{intStyle:'adv2p',extStyle:'logan',intColor:'#f4f2ec',extColor:'#26364f',grid:'none',casing:'c-9e',base:'b-l163',trim:'#f7f6f1'}});
 let S; try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){} if(!S||!S.legend) S=fresh();
-let bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
+let placeId=null, bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const snap=()=>{history.push(JSON.stringify(S)); if(history.length>80) history.shift();};
@@ -271,7 +279,7 @@ function nearestEdge(p,rooms=S.rooms){let best=null;for(const r of rooms)for(con
 const area=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2;
 const perim=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+Math.hypot(q[0]-p[0],q[1]-p[1]);},0);
 function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
-const onRoom=(r,item)=>edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
+const onRoom=(r,item)=>item.x!=null&&edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
 const roomsOf=item=>S.rooms.filter(r=>onRoom(r,item));
 
 /* ============ MMS NORMALIZATION & RULES ============ */
@@ -285,7 +293,7 @@ function resolve(d){
   const hand=kind==='swing'?(d.hand||'VERIFY'):KIND_HAND[kind];
   const style=kind==='cased'?'cased':((d.style&&d.style!=='auto')?d.style:(ext?S.sel.extStyle:S.sel.intStyle));
   const hw=kind==='cased'?'—':(d.hw||'SN');
-  const rooms=roomsOf(d).map(r=>r.name);
+  const rooms=roomsOf(d).map(r=>r.name);if(!rooms.length&&d.room)rooms.push(d.room);
   let hwFn=null;
   if(kind==='swing') hwFn=ext?'entry':(d.hwFn&&d.hwFn!=='auto'?d.hwFn:(rooms.some(n=>/bath|powder/i.test(n))?'privacy':'passage'));
   if(kind==='pair'&&!ext) hwFn='dummy';
@@ -311,6 +319,7 @@ function resolve(d){
   if(!H)add('Odd Size',`Height ${d.h}″ is not 6/8 or 8/0.`,'Review — likely special order');
   else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
   if(style==='other')add('Spec Needed','Door style not on Advantage program.','Get exact spec / special order quote');
+  if(d.aiConf==='Low')add('AI Low Confidence','AI could not read this opening clearly.','Check against plan and schedule');
   if(kind==='bifold')add('Bifold','Bifold not on Advantage program.','Quote separately');
   if(kind==='cased'&&jamb==='6-9/16'&&H){price=(price||0)+ADV.casedAdd69[H][1];desc+=' + 6-9/16 jamb add';}
   const low=issues.some(i=>/Missing Swing|Missing Jamb/.test(i.type));
@@ -358,10 +367,11 @@ function takeoff(){
   // windows
   const wins=S.windows.map(w=>{const m=matchWindow(w);let sku=m?.sku,price=m?.price,name=m?.name;
     if(m?.grid&&S.sel.grid!=='none'){[sku,price]=m.grid[S.sel.grid];name+=S.sel.grid==='2over2'?' GBD 2/2':' GBD 4/4';}
-    return{...w,rooms:roomsOf(w).map(r=>r.name),m,sku,price,name:name||`${fi(w.w)} × ${fi(w.h)} (${w.w}×${w.h})`};});
+    return{...w,rooms:roomsOf(w).map(r=>r.name).concat(w.x==null&&w.room?[w.room]:[]),m,sku,price,name:name||`${fi(w.w)} × ${fi(w.h)} (${w.w}×${w.h})`};});
   for(const w of wins){if(w.sku)add(w.sku,`Window ${w.name}`,U,'EA',w.price);else add('MMS REVIEW',`Window ${w.name} — non-stock size`,U,'EA',null,'Special order / suggest stock size');}
   const verify=[];
   for(const r of doors)for(const i of r.issues)verify.push({type:i.type,mark:r.mark,problem:i.problem,action:i.action});
+  for(const w of wins)if(w.aiConf==='Low')verify.push({type:'AI Low Confidence',mark:w.mark,problem:'AI could not read this window clearly.',action:'Check against plan and schedule'});
   for(const w of wins)if(!w.m)verify.push({type:'Non-Stock',mark:w.mark,problem:`Window ${w.w}×${w.h} not on Advantage program.`,action:'Suggest stock size or special order'});
   if(S.legend.ext==='VERIFY'||S.legend.int==='VERIFY')verify.unshift({type:'Wall Legend',mark:'All',problem:'Wall-type legend not confirmed.',action:'Read plan legend for 2x4 / 2x6 walls'});
   const L=[...lines.values()];
@@ -456,6 +466,7 @@ function arcDoor(hx,hy,ux,uy,R,sgn,towardSign,px){const nx=-uy*sgn,ny=ux*sgn;
   const a0=Math.atan2(ny,nx),a1=Math.atan2(uy*towardSign,ux*towardSign);let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
   ctx.setLineDash([4*px,3*px]);ctx.beginPath();ctx.arc(hx,hy,R,a0,a1,da<0);ctx.stroke();ctx.setLineDash([]);}
 function drawOpening(o,isDoor,px){
+  if(o.x==null)return;
   const ne=nearestEdge([o.x,o.y]);const ux=ne&&ne.d<k()?ne.ux:1,uy=ne&&ne.d<k()?ne.uy:0;
   const half=o.w/12*k()/2,x0=o.x-ux*half,y0=o.y-uy*half,x1=o.x+ux*half,y1=o.y+uy*half;
   const kind=o.kind||'swing',r=isDoor?resolve(o):null;
@@ -478,7 +489,7 @@ function snapPt(p){const R=10/view.s;for(const r of S.rooms)for(const q of r.pts
     if(Math.abs(dy)<Math.abs(dx)*.15)return[p[0],l[1]];if(Math.abs(dx)<Math.abs(dy)*.15)return[l[0],p[1]];}
   return p;}
 function hit(p){const R=12/view.s;
-  for(const o of[...S.doors,...S.windows])if(Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
+  for(const o of[...S.doors,...S.windows])if(o.x!=null&&Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
   for(const r of[...S.rooms].reverse())if(inPoly(p,r.pts))return r;return null;}
 
 let drag=null,spaceDown=false;
@@ -492,6 +503,8 @@ cv.addEventListener('click',()=>{if(tool==='select'||spaceDown)return;const p=sn
   if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFloat(prompt('Real distance between these two points, in FEET (e.g. 12.5):'));
       if(ft>0){snap();S.pxPerFt=Math.hypot(pending[1][0]-pending[0][0],pending[1][1]-pending[0][1])/ft;}pending=[];commit();}draw();return;}
   if(tool==='room'){if(pending.length>2&&p[0]===pending[0][0]&&p[1]===pending[0][1])return closeRoom();pending.push(p);draw();return;}
+  if(tool==='place'){const o=[...S.doors,...S.windows].find(x=>x.id===placeId);const ne=nearestEdge(p);snap();
+    if(o){o.x=ne&&ne.d<2*k()?ne.x:p[0];o.y=ne&&ne.d<2*k()?ne.y:p[1];}placeId=null;setTool('select');commit();return;}
   if(tool==='door'||tool==='window'){const ne=nearestEdge(p);let x=p[0],y=p[1];if(ne&&ne.d<2*k()){x=ne.x;y=ne.y;}snap();
     if(tool==='door')S.doors.push({id:S.nextId++,mark:'D'+S.dn++,x,y,kind:$('#d-kind').value,type:$('#d-type').value,w:+$('#d-w').value,h:+$('#d-h').value,
       hand:$('#d-hand').value,fire:$('#d-fire').checked,style:'auto',wall:'auto',hw:'SN',hwFn:'auto',notes:'',flip:false});
@@ -540,8 +553,11 @@ function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;i
     if(a==='flip')o.flip=!o.flip;if(a==='main')S.mainRoom=o.id;commit();showEditor();});}
 
 /* ============ LOADING PLANS ============ */
+let planDoc=null;
+const toB64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;status('Loading plan…');
-  try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  try{const isPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+    planDoc={name:f.name,media:isPdf?'application/pdf':(f.type||'image/png'),size:f.size,b64:await toB64(f)};$('#ai-read').disabled=false;if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
       const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,+$('#page').value||1),doc.numPages);
       const page=await doc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
       await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${doc.numPages} loaded. Set the scale next.`);}
@@ -565,7 +581,7 @@ $('#clear').onclick=()=>{if(!confirm('Start a new project? (Unsaved work will be
 
 /* ============ TOOLS / STEPS ============ */
 const HINTS={select:'Click to select · drag to pan · scroll to zoom',scale:'Click two points of a known dimension, then enter the length in feet',
-  room:'Click the corners (they snap square). Click the first point, double-click or press Enter to close.',door:'Click on a wall to place a door. It snaps to the nearest wall.',window:'Click on a wall to place a window'};
+  room:'Click the corners (they snap square). Click the first point, double-click or press Enter to close.',door:'Click on a wall to place a door. It snaps to the nearest wall.',window:'Click on a wall to place a window',place:'Click the wall where this opening goes'};
 function setTool(t){tool=t;pending=[];$$('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
   $('#opts-door').hidden=t!=='door';$('#opts-window').hidden=t!=='window';cv.style.cursor=t==='select'?'grab':'crosshair';hint();draw();}
 $$('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
@@ -590,6 +606,10 @@ function refresh(){
   $('#lg-ext').value=S.legend.ext;$('#lg-int').value=S.legend.int;
   ['intStyle','extStyle','grid','casing','base'].forEach(k=>{const el=$('#s-'+k);if(el)el.value=S.sel[k];});
   $('#mainroom').innerHTML=S.rooms.length?S.rooms.map(r=>`<option value="${r.id}"${r.id===S.mainRoom?' selected':''}>${esc(r.name)}</option>`).join(''):'<option>— draw rooms on the plan first —</option>';
+  const un=[...S.doors,...S.windows].filter(o=>o.x==null);
+  $('#unplaced').innerHTML=un.length?`<h3>From AI, not on plan (${un.length})</h3><div class="note">These count in the takeoff already. Place them on the plan to include them in the base LF and the 3D view.</div><table>`+
+    un.map(o=>`<tr><td><b>${esc(o.mark)}</b></td><td>${'kind' in o?esc(resolve(o).code+' '+(o.kind==='swing'?o.hand:o.kind)):esc(fi(o.w)+fi(o.h)+' window')}</td><td>${esc(o.room||'')}</td><td><button class="b" data-place="${o.id}">Place</button></td></tr>`).join('')+'</table>':'';
+  $$('[data-place]').forEach(b=>b.onclick=()=>{placeId=+b.dataset.place;setTool('place');});
   if(step==='takeoff')renderTakeoff();if(step==='design')renderQuote();}
 function renderQuote(){const T=takeoff();
   $('#quote').innerHTML='<table><tr><th>MMS #</th><th>Item</th><th class="n">Qty</th><th class="n">Ext</th></tr>'+T.lines.map(l=>`<tr><td>${l.code==='MMS REVIEW'?'<span class="v">REVIEW</span>':esc(l.code)}</td><td>${esc(l.desc)}</td><td class="n">${l.qty} ${l.um}</td><td class="n">${l.price!=null?money(l.price*l.qty):'—'}</td></tr>`).join('')+
@@ -677,6 +697,105 @@ function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse
 function camDoll(){if(!camera)return;controls.target.set(ctr.x,3,ctr.z);camera.position.set(ctr.x+span*.55,span*.95+6,ctr.z+span*1.05);controls.update();}
 function camIn(){if(!camera)return;controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);controls.update();}
 $('#v-doll').onclick=camDoll;$('#v-in').onclick=camIn;
+
+
+/* ============ AI PLAN READER (Claude API) ============ */
+const AI_MODEL='claude-opus-5-5';
+const AI_KEY='mms-anthropic-key';
+try{$('#ai-key').value=localStorage.getItem(AI_KEY)||'';}catch(e){}
+$('#ai-keysave').onclick=()=>{try{localStorage.setItem(AI_KEY,$('#ai-key').value.trim());status('API key saved on this computer');}catch(e){status('Could not save key');}};
+const AI_SYSTEM=`You read construction plans for Moulding & Millwork Supply (MMS), a door, window and millwork supplier. Your job is to turn a plan set into quote data that MMS staff will review and enter into their point-of-sale system.
+
+Extract every door opening, every window, and the wall-type legend.
+
+How to read the plans:
+- Start from the door schedule and window schedule. Use plan tags, callouts and elevations to fill gaps. Where the schedule and the drawing disagree, use the schedule and say so in "source".
+- Never guess a critical field. Plans are imperfect, so a VERIFY that staff can check is worth more than a confident guess. If handing is not shown or not clear, use VERIFY. Pairs, pockets, bifolds and cased openings take hand "NA".
+- Convert handing as written: "R/H", "RH", "right hand inswing" → RH; the left equivalents → LH.
+- Leave out garage overhead doors. Include garage-to-house doors and mark them fire_rated when the plans show or note a rating.
+- Sizes are in inches: 3'-0" = 36, 2'-8" = 32, 6'-8" = 80, 8'-0" = 96. For a pair, width_in is the full opening width (for example, a 4'-0" pair is 48).
+- When one schedule row covers several identical openings, return one row with qty set and all of their marks, comma-separated, in "mark".
+- Wall legend: find the wall-type legend, keynotes or wall sections and decide whether exterior and interior walls are 2x4 or 2x6. If you cannot tell, use VERIFY. Put the sheet or note you relied on in "evidence". Jambs follow walls (2x4 → 4-9/16, 2x6 → 6-9/16); if the schedule states a jamb, copy it into jamb_note.
+- Copy door style, material, hardware and glass notes into the text fields in short form, as staff would write them.
+- confidence: High when read straight from a schedule, Medium when inferred from the drawings, Low when unclear.
+- In "notes", list anything staff should know: unit types for multifamily, missing schedules, conflicts, illegible sheets.`;
+const S_STR={type:'string'},S_INT={type:'integer'};
+const AI_SCHEMA={type:'object',additionalProperties:false,required:['project_type','wall_legend','doors','windows','notes'],properties:{
+  project_type:{type:'string',enum:['Single-family','Remodel','Townhome','Multifamily','Commercial','Unknown']},
+  wall_legend:{type:'object',additionalProperties:false,required:['exterior','interior','evidence'],properties:{
+    exterior:{type:'string',enum:['2x4','2x6','VERIFY']},interior:{type:'string',enum:['2x4','2x6','VERIFY']},evidence:S_STR}},
+  doors:{type:'array',items:{type:'object',additionalProperties:false,
+    required:['mark','qty','width_in','height_in','kind','location','hand','style','jamb_note','fire_rated','hardware_note','room','source','confidence'],properties:{
+    mark:S_STR,qty:S_INT,width_in:S_INT,height_in:S_INT,
+    kind:{type:'string',enum:['swing','pair','pocket','bifold','cased']},location:{type:'string',enum:['interior','exterior']},
+    hand:{type:'string',enum:['LH','RH','VERIFY','NA']},style:S_STR,jamb_note:S_STR,fire_rated:{type:'boolean'},hardware_note:S_STR,room:S_STR,source:S_STR,
+    confidence:{type:'string',enum:['High','Medium','Low']}}}},
+  windows:{type:'array',items:{type:'object',additionalProperties:false,required:['mark','qty','width_in','height_in','type','room','source','confidence'],properties:{
+    mark:S_STR,qty:S_INT,width_in:S_INT,height_in:S_INT,type:S_STR,room:S_STR,source:S_STR,confidence:{type:'string',enum:['High','Medium','Low']}}}},
+  notes:{type:'array',items:S_STR}}};
+let Anthropic=null;
+async function aiRead(){
+  const key=$('#ai-key').value.trim();
+  if(!key){$('#ai-out').innerHTML='<span class="v">Enter an Anthropic API key first.</span> Create one at console.anthropic.com → API Keys.';return;}
+  if(!planDoc){$('#ai-out').textContent='Load a plan file first.';return;}
+  if(planDoc.size>30e6){$('#ai-out').innerHTML='<span class="v">This file is larger than 30 MB.</span> Split out the floor plan and schedule sheets, then try again.';return;}
+  const btn=$('#ai-read');btn.disabled=true;const t0=Date.now();
+  const tick=setInterval(()=>{$('#ai-out').innerHTML=`Reading <b>${esc(planDoc.name)}</b>… ${Math.round((Date.now()-t0)/1000)}s <br>Large plan sets can take a few minutes.`;},1000);
+  try{
+    if(!Anthropic)({default:Anthropic}=await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.10.0/+esm'));
+    // The key stays on this computer and is sent only to the Anthropic API.
+    const client=new Anthropic({apiKey:key,dangerouslyAllowBrowser:true});
+    const block=planDoc.media==='application/pdf'
+      ?{type:'document',source:{type:'base64',media_type:'application/pdf',data:planDoc.b64}}
+      :{type:'image',source:{type:'base64',media_type:planDoc.media,data:planDoc.b64}};
+    const stream=client.beta.messages.stream({
+      model:AI_MODEL,max_tokens:64000,
+      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      output_config:{effort:'high',format:{type:'json_schema',schema:AI_SCHEMA}},
+      system:AI_SYSTEM,
+      messages:[{role:'user',content:[block,{type:'text',text:'Read this plan set and return the door, window and wall-legend takeoff.'}]}]});
+    const msg=await stream.finalMessage();
+    if(msg.stop_reason==='refusal')throw new Error('The model declined this request'+(msg.stop_details?.explanation?': '+msg.stop_details.explanation:'.'));
+    if(msg.stop_reason==='max_tokens')throw new Error('The plan set was too large to finish in one pass. Split it into fewer sheets.');
+    const text=msg.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+    const out=JSON.parse(text);
+    const cost=(msg.usage.input_tokens*4+msg.usage.output_tokens*20)/1e6;
+    aiImport(out,cost,(Date.now()-t0)/1000);
+  }catch(err){
+    let m=err?.message||String(err);
+    if(Anthropic&&err instanceof Anthropic.AuthenticationError)m='The API key was rejected. Check it at console.anthropic.com.';
+    else if(Anthropic&&err instanceof Anthropic.PermissionDeniedError)m='This API key does not have access to '+AI_MODEL+'.';
+    else if(Anthropic&&err instanceof Anthropic.RateLimitError)m='Rate limited. Wait a minute and try again.';
+    else if(Anthropic&&err instanceof Anthropic.APIConnectionError)m='Could not reach the Anthropic API. Check the internet connection.';
+    $('#ai-out').innerHTML='<span class="v">AI read failed:</span> '+esc(m);
+  }finally{clearInterval(tick);btn.disabled=false;}
+}
+$('#ai-read').onclick=aiRead;
+function mapStyle(txt,ext){const t=(txt||'').toLowerCase();
+  if(ext)return /vista|6[\s-]*lite/.test(t)?'vista':/logan|smooth|flush/.test(t)?'logan':'other';
+  return /2[\s-]*panel|two[\s-]*panel|logan|square top/.test(t)?'adv2p':'other';}
+function aiImport(o,cost,secs){
+  snap();S.doors=S.doors.filter(d=>!d.ai);S.windows=S.windows.filter(w=>!w.ai);
+  const L=o.wall_legend||{};
+  if(L.exterior&&L.exterior!=='VERIFY')S.legend.ext=L.exterior;
+  if(L.interior&&L.interior!=='VERIFY')S.legend.int=L.interior;
+  if(o.project_type&&o.project_type!=='Unknown')S.ptype=o.project_type;
+  const split=m=>String(m||'').split(/\s*,\s*/).filter(Boolean);
+  for(const r of o.doors||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length),ext=r.location==='exterior';
+    const j=(r.jamb_note||'').toLowerCase(),wall=/6[\s-]*9\/16/.test(j)?'2x6':/4[\s-]*9\/16/.test(j)?'2x4':'auto';
+    const hwT=(r.hardware_note||'').toLowerCase(),hw=/black|blk/.test(hwT)?'BLK':/bronze|orb|brass|chrome|polished/.test(hwT)?'VERIFY':'SN';
+    for(let i=0;i<n;i++)S.doors.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'AI'}-${i+1}`,x:null,y:null,
+      kind:r.kind,type:ext?'ext':'int',w:r.width_in,h:r.height_in,hand:r.kind==='swing'?(['LH','RH'].includes(r.hand)?r.hand:'VERIFY'):'',
+      fire:!!r.fire_rated,style:mapStyle(r.style,ext),wall,hw,hwFn:'auto',room:r.room||'',flip:false,
+      notes:[r.style,r.jamb_note,r.hardware_note].filter(Boolean).join(' · ')});}
+  for(const r of o.windows||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length);
+    for(let i=0;i<n;i++)S.windows.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'W'}-${i+1}`,x:null,y:null,w:r.width_in,h:r.height_in,sill:24,room:r.room||'',notes:r.type||''});}
+  commit();
+  const nd=S.doors.filter(d=>d.ai).length,nw=S.windows.filter(w=>w.ai).length;
+  $('#ai-cost').textContent=`≈ $${cost.toFixed(2)} · ${Math.round(secs)}s`;
+  $('#ai-out').innerHTML=`<b>AI found ${nd} doors and ${nw} windows.</b><br>Wall legend: Ext <b>${esc(L.exterior)}</b> / Int <b>${esc(L.interior)}</b>${L.evidence?' · '+esc(L.evidence):''}`+
+    ((o.notes||[]).length?'<br>'+o.notes.map(n=>'• '+esc(n)).join('<br>'):'')+'<br>Open <b>2 · Takeoff &amp; Export</b> to review. Check every VERIFY item against the plan.';
+  status('AI read complete');}
 
 /* ============ INIT ============ */
 window.addEventListener('resize',resize);setTool('select');resize();fit();refresh();

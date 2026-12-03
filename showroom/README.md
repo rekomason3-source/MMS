@@ -15,6 +15,15 @@ Built to match **MMS Blueprint Reader Project Functions V1**.
 | 2 · Takeoff & Export | Set project type, units (multifamily) and waste % → **Export Excel package** | `01_Door_Takeoff`, `02_Spruce_Prep`, `03_Verify_List`, `04_Windows_Trim` |
 | 3 · 3D & Quote | Pick the main room, door line, colors, casing and base | 3D preview + Advantage-priced quote / customer summary PDF |
 
+## AI plan reader
+1. Get an API key: console.anthropic.com → API Keys (needs a Console account with billing).
+2. In **1 · Plan**, paste the key → **Save key**. It's stored only on this PC.
+3. Load the plan PDF → **Read plan with AI**. Claude Opus 5.5 reads the door schedule, the window schedule and the wall legend.
+4. Results arrive as unplaced openings. They already count in the takeoff. Click **Place** to put one on the plan for base LF and the 3D view.
+5. Review the **Verify list** before quoting. AI items marked Low confidence are flagged.
+
+Cost is about $0.20–$1.00 per plan set, depending on page count; the app shows the cost after each read. Files must be under 30 MB.
+
 ## Rules built in
 - **Jamb comes from the wall legend:** 2x4 → 4-9/16, 2x6 → 6-9/16, not set → **VERIFY**. You can override it per door.
 - Advantage prehungs are 4-9/16. A 2x6 wall gets flagged **Value Eng.** (special order or extension jamb).
