@@ -29,6 +29,7 @@ Cost is about $0.20–$1.00 per plan set, depending on page count; the app shows
 - Advantage prehungs are 4-9/16. A 2x6 wall gets flagged **Value Eng.** (special order or extension jamb).
 - **Hardware default: Satin Nickel.** Bath rooms get privacy, other interior doors passage, pairs dummy, exterior doors entry (special order).
 - Sizes normalize to `3068`, `2868`, `4068 PR`. Pocket, bifold and cased openings get no LH/RH.
+- Handing (MMS rule): stand in the opening with your back to the hinge jamb. Door swings open to your left = LH, to your right = RH. Interior doors are inswing, so this matches "viewed from the hall, hinges left = LH". Outswing doors are read from the inside. Written LHR/RHR converts to RH/LH, and the as-written handing is kept in a note.
 - Unclear swing = **VERIFY SWING**. Confidence is High/Medium/Low; status is Clean/Review/Verify.
 - Identical doors are grouped by size, swing, style, jamb and hardware, with their source marks listed.
 - **Pricing comes only from Advantage Sheets 2-18-26**, checked against `MMS_Advantage_SKU_list_2026-10-31.csv`. Unmatched items become `MMS REVIEW` lines with no price.
