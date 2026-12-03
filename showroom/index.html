@@ -306,7 +306,7 @@ function resolve(d){
   const hand=kind==='swing'?(d.hand||'VERIFY'):KIND_HAND[kind];
   const style=kind==='cased'?'cased':((d.style&&d.style!=='auto')?d.style:(ext?S.sel.extStyle:S.sel.intStyle));
   const hw=kind==='cased'?'—':(d.hw||'SN');
-  const rooms=roomsOf(d).map(r=>r.name);if(!rooms.length&&d.room)rooms.push(d.room);
+  const rooms=roomsOf(d).map(r=>r.name);if(d.room&&!rooms.includes(d.room))rooms.push(d.room);
   let hwFn=null;
   if(kind==='swing') hwFn=ext?'entry':(d.hwFn&&d.hwFn!=='auto'?d.hwFn:(rooms.some(n=>/bath|powder/i.test(n))?'privacy':'passage'));
   if(kind==='pair'&&!ext) hwFn='dummy';
