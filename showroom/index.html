@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MMS Plan-to-3D Showroom</title>
+<style>
+:root{--bg:#f3f1ec;--panel:#fff;--ink:#1f2328;--mute:#6b6f76;--line:#dcd8cf;--accent:#1f5c4a;--accent2:#b5562b;--win:#1d7f99;--int:#3a5fa8;--ext:#b5562b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;background:#17332b;color:#fff}
+header b{font-size:16px;letter-spacing:.3px}
+#steps{display:flex;gap:4px}
+#steps button{background:transparent;color:#cfe3dc;border:1px solid #3d6457;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
+#steps button.on{background:#fff;color:#17332b;border-color:#fff;font-weight:600}
+#status{margin-left:auto;font-size:12px;color:#cfe3dc}
+main{display:flex;height:calc(100% - 52px)}
+aside{width:360px;min-width:300px;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:14px}
+aside h3{margin:16px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute)}
+aside h3:first-child{margin-top:0}
+section[data-panel]{display:none}
+section[data-panel].on{display:block}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+input,select{font:inherit;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+input[type=number]{width:72px}
+button.b{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+button.b:hover{border-color:var(--accent)}
+button.p{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tools button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.note{font-size:12px;color:var(--mute);background:#f7f5f0;border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}
+.warn{color:#8a4b0f;background:#fff5e6;border-color:#f0d3a8}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}
+th,td{text-align:left;padding:4px 5px;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px}
+.kpi b{display:block;font-size:20px}
+.kpi span{font-size:11px;color:var(--mute)}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw.on{box-shadow:0 0 0 2px var(--accent)}
+#stage{flex:1;position:relative;overflow:hidden;background:#e7e4dc}
+#plan{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#three{position:absolute;inset:0}
+#three canvas{display:block}
+#hint{position:absolute;left:12px;bottom:12px;background:rgba(23,51,43,.9);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:none;max-width:70%}
+#viewbtns{position:absolute;right:12px;top:12px;display:flex;gap:6px}
+#editor:empty{display:none}
+[hidden]{display:none!important}
+#print{display:none}
+@media print{
+ header,main{display:none!important}
+ #print{display:block;padding:24px;color:#000}
+ #print img{max-width:100%;border:1px solid #ccc}
+}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <b>MMS Showroom</b>
+  <nav id="steps">
+    <button data-step="plan" class="on">1 · Plan</button>
+    <button data-step="takeoff">2 · Takeoff</button>
+    <button data-step="design">3 · Design &amp; Quote</button>
+  </nav>
+  <span id="status"></span>
+</header>
+<main>
+<aside>
+  <!-- STEP 1: PLAN -->
+  <section data-panel="plan" class="on">
+    <h3>Load plan</h3>
+    <div class="row">
+      <input type="file" id="file" accept=".pdf,image/*">
+    </div>
+    <div class="row">
+      <label>PDF page <input type="number" id="page" value="1" min="1"></label>
+      <button class="b" id="demo">Load demo plan</button>
+    </div>
+    <h3>Tools</h3>
+    <div class="row tools" id="tools">
+      <button class="b on" data-tool="select">Select / Pan</button>
+      <button class="b" data-tool="scale">Set Scale</button>
+      <button class="b" data-tool="room">Room</button>
+      <button class="b" data-tool="door">Door</button>
+      <button class="b" data-tool="window">Window</button>
+    </div>
+    <div id="scaleinfo" class="note"></div>
+    <div id="opts-door" class="opts">
+      <h3>New door</h3>
+      <div class="row">
+        <label>Type <select id="d-type"><option value="int">Interior</option><option value="ext">Exterior</option></select></label>
+        <label>Width (in) <select id="d-w"><option>24</option><option>28</option><option selected>30</option><option>32</option><option>36</option></select></label>
+        <label>Height (in) <input type="number" id="d-h" value="80"></label>
+        <label>Hand <select id="d-hand"><option>LH</option><option>RH</option></select></label>
+      </div>
+    </div>
+    <div id="opts-window" class="opts">
+      <h3>New window</h3>
+      <div class="row">
+        <label>Width (in) <input type="number" id="w-w" value="36"></label>
+        <label>Height (in) <input type="number" id="w-h" value="60"></label>
+        <label>Sill (in) <input type="number" id="w-s" value="30"></label>
+      </div>
+    </div>
+    <h3>Selected</h3>
+    <div id="editor"></div>
+    <div id="noedit" class="note">Use <b>Select</b> to click a room, door or window to edit it. Press <b>Delete</b> to remove it, <b>Ctrl+Z</b> to undo.</div>
+    <h3>Project</h3>
+    <div class="row">
+      <button class="b" id="save">Save project</button>
+      <label class="b" style="flex-direction:row;cursor:pointer">Open project<input type="file" id="open" accept=".json" hidden></label>
+      <button class="b" id="clear">New</button>
+    </div>
+  </section>
+
+  <!-- STEP 2: TAKEOFF -->
+  <section data-panel="takeoff">
+    <h3>Settings</h3>
+    <div class="row">
+      <label>Waste % <input type="number" id="waste" min="0" max="50"></label>
+      <label>Stick length (ft) <select id="stick"><option>8</option><option>12</option><option>14</option><option selected>16</option></select></label>
+    </div>
+    <div id="takeoff"></div>
+    <div class="row"><button class="b" id="csv">Export takeoff CSV</button></div>
+  </section>
+
+  <!-- STEP 3: DESIGN & QUOTE -->
+  <section data-panel="design">
+    <h3>Main room (3D)</h3>
+    <div class="row">
+      <select id="mainroom" style="flex:1"></select>
+      <label>Ceiling (ft) <input type="number" id="ceil" step="0.5" value="8"></label>
+    </div>
+    <h3>Exterior door</h3>
+    <div class="row"><select id="s-extDoor" style="flex:1"></select></div>
+    <div class="swatches" id="sw-extColor"></div>
+    <h3>Interior doors</h3>
+    <div class="row"><select id="s-intDoor" style="flex:1"></select>
+      <label style="flex-direction:row;align-items:center;gap:4px"><input type="checkbox" id="prehung">Prehung</label></div>
+    <div class="swatches" id="sw-intColor"></div>
+    <h3>Windows</h3>
+    <div class="row"><select id="s-window" style="flex:1"></select><select id="s-grid"></select></div>
+    <h3>Trim</h3>
+    <div class="row"><label style="flex:1">Casing <select id="s-casing"></select></label></div>
+    <div class="row"><label style="flex:1">Base <select id="s-base"></select></label></div>
+    <div class="swatches" id="sw-trim"></div>
+    <h3>Quote</h3>
+    <div id="quote"></div>
+    <div class="row"><button class="b p" id="printq">Print / PDF quote</button></div>
+  </section>
+</aside>
+<div id="stage">
+  <canvas id="plan"></canvas>
+  <div id="three" hidden></div>
+  <div id="viewbtns" hidden>
+    <button class="b" id="v-doll">Dollhouse view</button>
+    <button class="b" id="v-in">Stand inside</button>
+  </div>
+  <div id="hint"></div>
+</div>
+</main>
+<div id="print"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============ CATALOG (SAMPLE — replace with Advantage SKUs & pricing) ============ */
+const CATALOG = {
+  extDoor: [
+    {id:'ed-6p',   name:'6-Panel Steel Entry',          price:389, style:'6panel'},
+    {id:'ed-cr3',  name:'Craftsman 3-Lite Fiberglass',  price:649, style:'craftsman'},
+    {id:'ed-fl',   name:'Full-Lite Fiberglass',         price:799, style:'fulllite'},
+    {id:'ed-2p',   name:'2-Panel Plank Fiberglass',     price:559, style:'2panel'}],
+  intDoor: [
+    {id:'id-6p',   name:'6-Panel Colonist (Hollow)',    price:89,  style:'6panel'},
+    {id:'id-sh1',  name:'1-Panel Shaker (Solid)',       price:159, style:'shaker1'},
+    {id:'id-5p',   name:'5-Panel Shaker',               price:139, style:'5panel'},
+    {id:'id-fl',   name:'Flush Hollow Core',            price:69,  style:'flush'}],
+  window: [
+    {id:'w-dh',    name:'Double-Hung Vinyl',            price:289, style:'dh'},
+    {id:'w-cs',    name:'Casement Vinyl',               price:349, style:'cs'},
+    {id:'w-pic',   name:'Picture Window',               price:259, style:'pic'}],
+  grid: [
+    {id:'none',    name:'No grids',      price:0},
+    {id:'colonial',name:'Colonial grids',price:45},
+    {id:'prairie', name:'Prairie grids', price:55}],
+  casing: [
+    {id:'c-col',   name:'Colonial 2-1/4"',        price:1.10, widthIn:2.25},
+    {id:'c-ranch', name:'Ranch 2-1/4"',           price:0.95, widthIn:2.25},
+    {id:'c-craft', name:'Craftsman Flat 3-1/2"',  price:1.85, widthIn:3.5}],
+  base: [
+    {id:'b-col',   name:'Colonial 3-1/4"',        price:1.25, heightIn:3.25},
+    {id:'b-ranch', name:'Ranch 3-1/4"',           price:1.05, heightIn:3.25},
+    {id:'b-craft', name:'Craftsman 5-1/4"',       price:2.10, heightIn:5.25}],
+  prehungAdd: 65,
+  doorColors: [['White','#f4f2ec'],['Black','#22252a'],['Navy','#26364f'],['Barn Red','#7c2a26'],['Sage','#7d8b6f'],['Oak Stain','#9a6a3a']],
+  trimColors: [['White','#f7f6f1'],['Cream','#ece3cc'],['Black','#2a2a2a'],['Oak Stain','#9a6a3a']]
+};
+
+/* ============ STATE ============ */
+const KEY='mms-showroom-v1';
+const fresh=()=>({pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,ceil:8,waste:10,stick:16,nextId:1,
+  sel:{extDoor:'ed-cr3',extColor:'#26364f',intDoor:'id-sh1',intColor:'#f4f2ec',prehung:true,window:'w-dh',grid:'colonial',casing:'c-craft',base:'b-craft',trim:'#f7f6f1'}});
+let S; try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){} if(!S) S=fresh();
+let bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const snap=()=>{history.push(JSON.stringify(S)); if(history.length>80) history.shift();};
+const commit=()=>{save(); draw(); refresh();};
+const byId=(list,id)=>CATALOG[list].find(x=>x.id===id)||CATALOG[list][0];
+const money=n=>'$'+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const f1=n=>(Math.round(n*10)/10).toLocaleString();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ============ GEOMETRY ============ */
+const k=()=>S.pxPerFt||20;                 // px per foot (fallback 20 until scale set)
+const edges=r=>r.pts.map((p,i)=>[p,r.pts[(i+1)%r.pts.length]]);
+function proj(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1e-9;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(L*L);t=Math.max(0,Math.min(1,t));
+  const x=a[0]+t*dx,y=a[1]+t*dy;return{t,d:Math.hypot(p[0]-x,p[1]-y),x,y,L,ux:dx/L,uy:dy/L};}
+function nearestEdge(p,rooms=S.rooms){let best=null;for(const r of rooms)for(const [a,b] of edges(r)){const q=proj(p,a,b);if(!best||q.d<best.d)best={...q,room:r,a,b};}return best;}
+const area=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2;
+const perim=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+Math.hypot(q[0]-p[0],q[1]-p[1]);},0);
+function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+const onRoom=(r,item)=>edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
+const roomsOf=item=>S.rooms.filter(r=>onRoom(r,item));
+
+/* ============ PLAN CANVAS ============ */
+const cv=$('#plan'),ctx=cv.getContext('2d');let view={s:1,ox:0,oy:0},dpr=1,mouse=[0,0];
+function resize(){dpr=window.devicePixelRatio||1;const r=cv.getBoundingClientRect();cv.width=r.width*dpr;cv.height=r.height*dpr;draw();resize3D();}
+function fit(){const r=cv.getBoundingClientRect();let w,h;
+  if(bg){w=bg.width;h=bg.height}else if(S.rooms.length){const xs=S.rooms.flatMap(r=>r.pts.map(p=>p[0])),ys=S.rooms.flatMap(r=>r.pts.map(p=>p[1]));
+    const x0=Math.min(...xs)-40,y0=Math.min(...ys)-40;w=Math.max(...xs)+40-x0;h=Math.max(...ys)+40-y0;view.s=Math.min(r.width/w,r.height/h);view.ox=-x0*view.s+(r.width-w*view.s)/2;view.oy=-y0*view.s+(r.height-h*view.s)/2;draw();return;}
+  else{w=1000;h=700}
+  view.s=Math.min(r.width/w,r.height/h)*.95;view.ox=(r.width-w*view.s)/2;view.oy=(r.height-h*view.s)/2;draw();}
+const toW=(mx,my)=>[(mx-view.ox)/view.s,(my-view.oy)/view.s];
+function draw(){
+  const W=cv.width/dpr,H=cv.height/dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  ctx.save();ctx.translate(view.ox,view.oy);ctx.scale(view.s,view.s);const px=1/view.s;
+  if(bg)ctx.drawImage(bg,0,0);
+  else{ctx.fillStyle='#fbfaf7';ctx.fillRect(-2000,-2000,6000,6000);ctx.strokeStyle='#ece8df';ctx.lineWidth=px;const g=k();
+    for(let x=-2000;x<4000;x+=g){ctx.beginPath();ctx.moveTo(x,-2000);ctx.lineTo(x,4000);ctx.stroke();}
+    for(let y=-2000;y<4000;y+=g){ctx.beginPath();ctx.moveTo(-2000,y);ctx.lineTo(4000,y);ctx.stroke();}}
+  // rooms
+  for(const r of S.rooms){ctx.beginPath();r.pts.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();
+    const main=r.id===S.mainRoom;ctx.fillStyle=main?'rgba(31,92,74,.18)':'rgba(31,92,74,.07)';ctx.fill();
+    ctx.strokeStyle=selected===r?'#e0a100':'#1f5c4a';ctx.lineWidth=(selected===r?4:2.5)*px;ctx.stroke();
+    const c=r.pts.reduce((a,p)=>[a[0]+p[0]/r.pts.length,a[1]+p[1]/r.pts.length],[0,0]);
+    ctx.fillStyle='#17332b';ctx.font=`600 ${13*px}px system-ui`;ctx.textAlign='center';ctx.fillText(r.name+(main?' ★':''),c[0],c[1]);
+    if(S.pxPerFt){ctx.font=`${11*px}px system-ui`;ctx.fillStyle='#6b6f76';ctx.fillText(f1(Math.abs(area(r.pts))/k()**2)+' sf',c[0],c[1]+15*px);}}
+  // openings
+  for(const d of S.doors)drawOpening(d,true,px);
+  for(const w of S.windows)drawOpening(w,false,px);
+  // pending
+  if(pending.length){ctx.strokeStyle=tool==='scale'?'#b5562b':'#1f5c4a';ctx.lineWidth=2*px;ctx.setLineDash([6*px,4*px]);ctx.beginPath();
+    pending.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.lineTo(...snapPt(toW(...mouse)));ctx.stroke();ctx.setLineDash([]);
+    for(const p of pending){ctx.fillStyle='#1f5c4a';ctx.beginPath();ctx.arc(p[0],p[1],4*px,0,7);ctx.fill();}}
+  ctx.restore();
+}
+function drawOpening(o,isDoor,px){
+  const ne=nearestEdge([o.x,o.y]);const ux=ne&&ne.d<k()?ne.ux:1,uy=ne&&ne.d<k()?ne.uy:0;
+  const half=o.w/12*k()/2,x0=o.x-ux*half,y0=o.y-uy*half,x1=o.x+ux*half,y1=o.y+uy*half;
+  const col=isDoor?(o.type==='ext'?'#b5562b':'#3a5fa8'):'#1d7f99';
+  ctx.lineCap='butt';ctx.strokeStyle='#fff';ctx.lineWidth=7*px;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+  ctx.strokeStyle=selected===o?'#e0a100':col;
+  if(isDoor){ctx.lineWidth=2*px;const hx=o.hand==='LH'?x0:x1,hy=o.hand==='LH'?y0:y1,nx=-uy,ny=ux,sgn=o.flip?-1:1,R=half*2;
+    ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx+nx*R*sgn,hy+ny*R*sgn);ctx.stroke();
+    const a0=Math.atan2(ny*sgn,nx*sgn),toward=o.hand==='LH'?Math.atan2(uy,ux):Math.atan2(-uy,-ux);
+    let da=toward-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+    ctx.setLineDash([4*px,3*px]);ctx.beginPath();ctx.arc(hx,hy,R,a0,toward,da<0);ctx.stroke();ctx.setLineDash([]);
+    ctx.lineWidth=(selected===o?6:4)*px;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();}
+  else{ctx.lineWidth=(selected===o?3:1.6)*px;for(const off of[-2.5,2.5]){ctx.beginPath();ctx.moveTo(x0-uy*off*px,y0+ux*off*px);ctx.lineTo(x1-uy*off*px,y1+ux*off*px);ctx.stroke();}}
+  ctx.fillStyle=col;ctx.font=`600 ${10*px}px system-ui`;ctx.textAlign='center';
+  ctx.fillText(isDoor?`${o.type==='ext'?'EXT ':''}${o.w}×${o.h} ${o.hand}`:`${o.w}×${o.h}`,o.x-uy*16*px,o.y+ux*16*px+3*px);
+}
+function snapPt(p){
+  // vertex snap
+  const R=10/view.s;for(const r of S.rooms)for(const q of r.pts)if(Math.hypot(q[0]-p[0],q[1]-p[1])<R)return[...q];
+  if(tool==='room'&&pending.length){const l=pending[pending.length-1],dx=p[0]-l[0],dy=p[1]-l[1];
+    if(pending.length>2&&Math.hypot(pending[0][0]-p[0],pending[0][1]-p[1])<R)return[...pending[0]];
+    if(Math.abs(dy)<Math.abs(dx)*.15)return[p[0],l[1]];if(Math.abs(dx)<Math.abs(dy)*.15)return[l[0],p[1]];}
+  return p;
+}
+function hit(p){const R=12/view.s;
+  for(const o of[...S.doors,...S.windows])if(Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
+  for(const r of[...S.rooms].reverse())if(inPoly(p,r.pts))return r;return null;}
+
+let drag=null,spaceDown=false;
+cv.addEventListener('mousedown',e=>{const r=cv.getBoundingClientRect();const m=[e.clientX-r.left,e.clientY-r.top];
+  if(e.button!==0||spaceDown||tool==='select'){drag={m,ox:view.ox,oy:view.oy,moved:false};}
+});
+window.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse=[e.clientX-r.left,e.clientY-r.top];
+  if(drag){const dx=mouse[0]-drag.m[0],dy=mouse[1]-drag.m[1];if(Math.hypot(dx,dy)>3)drag.moved=true;view.ox=drag.ox+dx;view.oy=drag.oy+dy;}
+  if(drag||pending.length)draw();});
+window.addEventListener('mouseup',e=>{if(!drag)return;const d=drag;drag=null;if(!d.moved&&tool==='select'&&e.target===cv){selected=hit(toW(...mouse));showEditor();draw();}});
+cv.addEventListener('click',e=>{if(tool==='select'||spaceDown)return;const p=snapPt(toW(...mouse));
+  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFloat(prompt('Real distance between these two points, in FEET (e.g. 12.5):'));
+      if(ft>0){snap();S.pxPerFt=Math.hypot(pending[1][0]-pending[0][0],pending[1][1]-pending[0][1])/ft;}pending=[];commit();}draw();return;}
+  if(tool==='room'){if(pending.length>2&&p[0]===pending[0][0]&&p[1]===pending[0][1])return closeRoom();pending.push(p);draw();return;}
+  if(tool==='door'||tool==='window'){const ne=nearestEdge(p);let x=p[0],y=p[1];if(ne&&ne.d<2*k()){x=ne.x;y=ne.y;}
+    snap();if(tool==='door')S.doors.push({id:S.nextId++,x,y,type:$('#d-type').value,w:+$('#d-w').value,h:+$('#d-h').value,hand:$('#d-hand').value,flip:false});
+    else S.windows.push({id:S.nextId++,x,y,w:+$('#w-w').value,h:+$('#w-h').value,sill:+$('#w-s').value});commit();}
+});
+cv.addEventListener('dblclick',()=>{if(tool==='room'&&pending.length>2){pending.pop();closeRoom();}});
+cv.addEventListener('wheel',e=>{e.preventDefault();const f=Math.exp(-e.deltaY*.0015),[wx,wy]=toW(...mouse);view.s*=f;view.ox=mouse[0]-wx*view.s;view.oy=mouse[1]-wy*view.s;draw();},{passive:false});
+function closeRoom(){if(pending.length<3){pending=[];return draw();}const name=prompt('Room name:',`Room ${S.rooms.length+1}`)||`Room ${S.rooms.length+1}`;
+  snap();const r={id:S.nextId++,name,pts:pending};S.rooms.push(r);if(!S.mainRoom)S.mainRoom=r.id;pending=[];commit();}
+window.addEventListener('keydown',e=>{if(e.target.matches('input,select'))return;
+  if(e.code==='Space'){spaceDown=true;e.preventDefault();}
+  if(e.key==='Escape'){pending=[];selected=null;showEditor();draw();}
+  if(e.key==='Enter'&&tool==='room')closeRoom();
+  if((e.key==='Delete'||e.key==='Backspace')&&selected)delSel();
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'&&history.length){S=JSON.parse(history.pop());selected=null;showEditor();commit();}});
+window.addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
+function delSel(){snap();S.rooms=S.rooms.filter(x=>x!==selected);S.doors=S.doors.filter(x=>x!==selected);S.windows=S.windows.filter(x=>x!==selected);
+  if(!S.rooms.find(r=>r.id===S.mainRoom))S.mainRoom=S.rooms[0]?.id||null;selected=null;showEditor();commit();}
+
+/* ============ EDITOR ============ */
+function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;if(!o){el.innerHTML='';return;}
+  let h='';
+  if(o.pts)h=`<div class="row"><label style="flex:1">Room name <input data-k="name" value="${esc(o.name)}"></label></div>
+    <div class="row"><button class="b" data-act="main">${o.id===S.mainRoom?'★ Main room':'Make main room'}</button><button class="b" data-act="del">Delete</button></div>`;
+  else if('type' in o)h=`<div class="row"><label>Type <select data-k="type"><option value="int"${o.type==='int'?' selected':''}>Interior</option><option value="ext"${o.type==='ext'?' selected':''}>Exterior</option></select></label>
+    <label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
+    <label>Hand <select data-k="hand"><option${o.hand==='LH'?' selected':''}>LH</option><option${o.hand==='RH'?' selected':''}>RH</option></select></label></div>
+    <div class="row"><button class="b" data-act="flip">Flip swing side</button><button class="b" data-act="del">Delete</button></div>`;
+  else h=`<div class="row"><label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
+    <label>Sill (in) <input type="number" data-k="sill" value="${o.sill}"></label></div><div class="row"><button class="b" data-act="del">Delete</button></div>`;
+  el.innerHTML=h;
+  el.querySelectorAll('[data-k]').forEach(i=>i.onchange=()=>{snap();o[i.dataset.k]=i.type==='number'?+i.value:i.value;commit();});
+  el.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const a=b.dataset.act;if(a==='del')return delSel();snap();
+    if(a==='flip')o.flip=!o.flip;if(a==='main')S.mainRoom=o.id;commit();showEditor();});
+}
+
+/* ============ LOADING PLANS ============ */
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;status('Loading plan…');
+  try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,+$('#page').value||1),doc.numPages);
+      const page=await doc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${doc.numPages} loaded`);}
+    else{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded');}
+    snap();Object.assign(S,{pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null});selected=null;showEditor();commit();fit();setTool('scale');
+  }catch(err){status('Could not load file: '+err.message);}};
+$('#demo').onclick=()=>{snap();bg=null;const g=20,o=60,P=(x,y)=>[o+x*g,o+y*g],R=(name,x0,y0,x1,y1)=>({id:S.nextId++,name,pts:[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]});
+  Object.assign(S,{pxPerFt:g,rooms:[],doors:[],windows:[]});
+  S.rooms.push(R('Living Room',0,0,22,16),R('Kitchen',22,0,40,14),R('Hall',22,14,40,18),R('Bedroom 1',0,16,14,28),R('Bath',14,16,22,28),R('Bedroom 2',22,18,40,28));
+  S.mainRoom=S.rooms[0].id;
+  const D=(x,y,type,w,hand)=>{const[px,py]=P(x,y);S.doors.push({id:S.nextId++,x:px,y:py,type,w,h:80,hand,flip:false});};
+  const Wn=(x,y,w,h,sill)=>{const[px,py]=P(x,y);S.windows.push({id:S.nextId++,x:px,y:py,w,h,sill});};
+  D(11,0,'ext',36,'LH');D(40,7,'ext',36,'RH');D(7,16,'int',30,'LH');D(18,16,'int',28,'RH');D(28,18,'int',30,'LH');D(22,8,'int',32,'RH');
+  Wn(4.5,0,36,60,24);Wn(17.5,0,36,60,24);Wn(0,8,36,60,24);Wn(31,0,48,36,42);Wn(0,22,36,48,30);Wn(7,28,36,48,30);Wn(18,28,24,36,48);Wn(31,28,36,48,30);Wn(40,23,36,48,30);
+  selected=null;showEditor();commit();fit();status('Demo plan loaded: 40′ × 28′ ranch');};
+$('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='showroom-project.json';a.click();};
+$('#open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{snap();S={...fresh(),...JSON.parse(await f.text())};bg=null;commit();fit();}catch(err){status('Invalid project file');}};
+$('#clear').onclick=()=>{if(!confirm('Start a new project? (Unsaved work will be lost)'))return;snap();S=fresh();bg=null;selected=null;showEditor();commit();fit();};
+
+/* ============ TOOLS / STEPS ============ */
+const HINTS={select:'Click to select · drag to pan · scroll to zoom',scale:'Click two points of a known dimension, then enter the length in feet',
+  room:'Click corners (auto-squares) · click first point / double-click / Enter to close',door:'Click on a wall to place a door (snaps to nearest wall)',window:'Click on a wall to place a window'};
+function setTool(t){tool=t;pending=[];$$('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
+  $('#opts-door').hidden=t!=='door';$('#opts-window').hidden=t!=='window';cv.style.cursor=t==='select'?'grab':'crosshair';hint();draw();}
+$$('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+function hint(){$('#hint').textContent=step==='design'?'Drag to orbit · scroll to zoom · right-drag to pan':HINTS[tool];}
+function status(t){$('#status').textContent=t;}
+$$('#steps button').forEach(b=>b.onclick=()=>setStep(b.dataset.step));
+function setStep(s){step=s;$$('#steps button').forEach(b=>b.classList.toggle('on',b.dataset.step===s));$$('section[data-panel]').forEach(p=>p.classList.toggle('on',p.dataset.panel===s));
+  const is3=s==='design';$('#three').hidden=!is3;$('#viewbtns').hidden=!is3;cv.hidden=is3;if(is3){init3D();build3D();camDoll();}else resize();refresh();hint();}
+
+/* ============ TAKEOFF ============ */
+function takeoff(){const scaled=!!S.pxPerFt,wf=1+S.waste/100;
+  const doors=S.doors.map(d=>{const W=d.w/12,H=d.h/12,sides=d.type==='ext'?1:2;return{...d,rooms:roomsOf(d).map(r=>r.name),sides,casing:sides*(2*H+W+0.5)};});
+  const wins=S.windows.map(w=>{const W=w.w/12,H=w.h/12;return{...w,rooms:roomsOf(w).map(r=>r.name),casing:2*H+2*W+0.67};});
+  const rooms=S.rooms.map(r=>{const per=perim(r.pts)/k(),ded=S.doors.filter(d=>onRoom(r,d)).reduce((a,d)=>a+d.w/12,0);return{r,name:r.name,area:Math.abs(area(r.pts))/k()**2,per,ded,base:Math.max(0,per-ded)};});
+  const casingLF=doors.reduce((a,d)=>a+d.casing,0)+wins.reduce((a,w)=>a+w.casing,0),baseLF=rooms.reduce((a,r)=>a+r.base,0);
+  const sticks=lf=>Math.ceil(lf*wf/S.stick);
+  return{scaled,doors,wins,rooms,casingLF,baseLF,casingSticks:sticks(casingLF),baseSticks:sticks(baseLF),wf,
+    ext:doors.filter(d=>d.type==='ext'),int:doors.filter(d=>d.type==='int')};}
+function renderTakeoff(){const T=takeoff();let h='';
+  if(!T.scaled)h+='<div class="note warn">Scale not set — LF values assume 20 px/ft. Use <b>Set Scale</b> on the plan first.</div>';
+  h+=`<div class="kpis"><div class="kpi"><b>${T.ext.length}</b><span>Exterior doors</span></div><div class="kpi"><b>${T.int.length}</b><span>Interior doors</span></div>
+   <div class="kpi"><b>${T.wins.length}</b><span>Windows</span></div><div class="kpi"><b>${S.rooms.length}</b><span>Rooms</span></div>
+   <div class="kpi"><b>${f1(T.casingLF*T.wf)}</b><span>Casing LF (w/ waste) · ${T.casingSticks} × ${S.stick}′</span></div>
+   <div class="kpi"><b>${f1(T.baseLF*T.wf)}</b><span>Base LF (w/ waste) · ${T.baseSticks} × ${S.stick}′</span></div></div>`;
+  h+='<h3>Doors</h3><table><tr><th>#</th><th>Type</th><th>Size</th><th>Hand</th><th>Room(s)</th><th class="n">Casing LF</th></tr>'+
+    T.doors.map((d,i)=>`<tr><td>D${i+1}</td><td>${d.type==='ext'?'Ext':'Int'}</td><td>${d.w}×${d.h}</td><td>${d.hand}</td><td>${esc(d.rooms.join(' / ')||'—')}</td><td class="n">${f1(d.casing)}</td></tr>`).join('')+'</table>';
+  h+='<h3>Windows</h3><table><tr><th>#</th><th>Size</th><th>Sill</th><th>Room</th><th class="n">Casing LF</th></tr>'+
+    T.wins.map((w,i)=>`<tr><td>W${i+1}</td><td>${w.w}×${w.h}</td><td>${w.sill}″</td><td>${esc(w.rooms.join(' / ')||'—')}</td><td class="n">${f1(w.casing)}</td></tr>`).join('')+'</table>';
+  h+='<h3>Base by room</h3><table><tr><th>Room</th><th class="n">SF</th><th class="n">Perim</th><th class="n">− Doors</th><th class="n">Base LF</th></tr>'+
+    T.rooms.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${f1(r.area)}</td><td class="n">${f1(r.per)}</td><td class="n">${f1(r.ded)}</td><td class="n">${f1(r.base)}</td></tr>`).join('')+
+    `<tr class="tot"><td>Total</td><td class="n">${f1(T.rooms.reduce((a,r)=>a+r.area,0))}</td><td></td><td></td><td class="n">${f1(T.baseLF)}</td></tr></table>`;
+  h+='<div class="note">Rules: interior door casing = 2 sides × (2 legs + head + 6″); exterior = interior side only. Window casing = picture-frame perimeter + 8″. Base = room perimeter − door openings. Waste applied before rounding up to sticks. Staff should verify against the plan.</div>';
+  $('#takeoff').innerHTML=h;}
+$('#csv').onclick=()=>{const T=takeoff(),rows=[['Item','Type','Width_in','Height_in','Hand','Rooms','Casing_LF']];
+  T.doors.forEach((d,i)=>rows.push([`D${i+1}`,d.type,d.w,d.h,d.hand,d.rooms.join('/'),d.casing.toFixed(1)]));
+  T.wins.forEach((w,i)=>rows.push([`W${i+1}`,'window',w.w,w.h,'',w.rooms.join('/'),w.casing.toFixed(1)]));
+  rows.push([]);rows.push(['Room','SF','Perimeter_LF','Door_deduct_LF','Base_LF']);T.rooms.forEach(r=>rows.push([r.name,r.area.toFixed(1),r.per.toFixed(1),r.ded.toFixed(1),r.base.toFixed(1)]));
+  rows.push([]);rows.push(['Casing LF (w/ waste)',(T.casingLF*T.wf).toFixed(1),'Sticks',T.casingSticks,`${S.stick}ft`]);rows.push(['Base LF (w/ waste)',(T.baseLF*T.wf).toFixed(1),'Sticks',T.baseSticks,`${S.stick}ft`]);
+  const csv=rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='takeoff.csv';a.click();};
+$('#waste').onchange=e=>{S.waste=+e.target.value||0;commit();};$('#stick').onchange=e=>{S.stick=+e.target.value;commit();};
+
+/* ============ QUOTE ============ */
+function quote(){const T=takeoff(),s=S.sel,ed=byId('extDoor',s.extDoor),id=byId('intDoor',s.intDoor),wn=byId('window',s.window),gr=byId('grid',s.grid),ca=byId('casing',s.casing),ba=byId('base',s.base);
+  const ip=id.price+(s.prehung?CATALOG.prehungAdd:0);
+  const lines=[[`Exterior door — ${ed.name}`,T.ext.length,'ea',ed.price],[`Interior door — ${id.name}${s.prehung?' (prehung)':''}`,T.int.length,'ea',ip],
+    [`Window — ${wn.name}, ${gr.name}`,T.wins.length,'ea',wn.price+gr.price],[`Casing — ${ca.name} (${T.casingSticks} × ${S.stick}′)`,T.casingSticks*S.stick,'LF',ca.price],
+    [`Base — ${ba.name} (${T.baseSticks} × ${S.stick}′)`,T.baseSticks*S.stick,'LF',ba.price]].filter(l=>l[1]>0);
+  return{lines,total:lines.reduce((a,l)=>a+l[1]*l[3],0)};}
+function renderQuote(){const Q=quote();
+  $('#quote').innerHTML='<table><tr><th>Item</th><th class="n">Qty</th><th class="n">Ext</th></tr>'+Q.lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="n">${l[1]} ${l[2]}</td><td class="n">${money(l[1]*l[3])}</td></tr>`).join('')+
+  `<tr class="tot"><td>Total (before tax)</td><td></td><td class="n">${money(Q.total)}</td></tr></table><div class="note warn">Sample products &amp; pricing — replace with Advantage price file.</div>`;}
+$('#printq').onclick=()=>{const Q=quote(),T=takeoff(),img=renderer?(renderer.render(scene,camera),renderer.domElement.toDataURL('image/jpeg',.9)):'';const mr=S.rooms.find(r=>r.id===S.mainRoom);
+  $('#print').innerHTML=`<h2>MMS — Project Quote</h2><p>${new Date().toLocaleDateString()} · Main room: ${esc(mr?.name||'—')}</p>${img?`<img src="${img}">`:''}
+   <h3>Quote</h3><table><tr><th>Item</th><th class="n">Qty</th><th class="n">Unit</th><th class="n">Ext</th></tr>${Q.lines.map(l=>`<tr><td>${esc(l[0])}</td><td class="n">${l[1]} ${l[2]}</td><td class="n">${money(l[3])}</td><td class="n">${money(l[1]*l[3])}</td></tr>`).join('')}
+   <tr class="tot"><td>Total (before tax)</td><td></td><td></td><td class="n">${money(Q.total)}</td></tr></table>
+   <h3>Takeoff summary</h3><p>${T.ext.length} exterior doors · ${T.int.length} interior doors · ${T.wins.length} windows · Casing ${f1(T.casingLF*T.wf)} LF · Base ${f1(T.baseLF*T.wf)} LF (incl. ${S.waste}% waste)</p>
+   <p style="font-size:11px;color:#666">Estimate based on plan takeoff; final quantities subject to field verification. Sample pricing.</p>`;window.print();};
+
+/* ============ DESIGN CONTROLS ============ */
+function fillSelect(id,list,key){const el=$(id);el.innerHTML=CATALOG[list].map(x=>`<option value="${x.id}">${esc(x.name)} — ${x.price<5?money(x.price)+'/LF':money(x.price)}</option>`).join('');
+  el.value=S.sel[key];el.onchange=()=>{S.sel[key]=el.value;save();build3D();renderQuote();};}
+function swatches(id,colors,key){const el=$(id);el.innerHTML=colors.map(([n,c])=>`<div class="sw${S.sel[key]===c?' on':''}" title="${n}" style="background:${c}" data-c="${c}"></div>`).join('');
+  el.querySelectorAll('.sw').forEach(s=>s.onclick=()=>{S.sel[key]=s.dataset.c;save();swatches(id,colors,key);build3D();});}
+function refresh(){
+  $('#scaleinfo').innerHTML=S.pxPerFt?`Scale set: <b>${f1(S.pxPerFt)} px/ft</b>`:'<span>Scale <b>not set</b> — click <b>Set Scale</b> and measure a known dimension.</span>';
+  $('#scaleinfo').classList.toggle('warn',!S.pxPerFt);$('#waste').value=S.waste;$('#stick').value=S.stick;$('#ceil').value=S.ceil;$('#prehung').checked=!!S.sel.prehung;
+  $('#mainroom').innerHTML=S.rooms.length?S.rooms.map(r=>`<option value="${r.id}"${r.id===S.mainRoom?' selected':''}>${esc(r.name)}</option>`).join(''):'<option>— draw rooms on the plan first —</option>';
+  if(step==='takeoff')renderTakeoff();if(step==='design')renderQuote();}
+$('#mainroom').onchange=e=>{S.mainRoom=+e.target.value;save();build3D();camDoll();};
+$('#ceil').onchange=e=>{S.ceil=+e.target.value||8;save();build3D();};
+$('#prehung').onchange=e=>{S.sel.prehung=e.target.checked;save();renderQuote();};
+fillSelect('#s-extDoor','extDoor','extDoor');fillSelect('#s-intDoor','intDoor','intDoor');fillSelect('#s-window','window','window');fillSelect('#s-grid','grid','grid');
+fillSelect('#s-casing','casing','casing');fillSelect('#s-base','base','base');
+swatches('#sw-extColor',CATALOG.doorColors,'extColor');swatches('#sw-intColor',CATALOG.doorColors,'intColor');swatches('#sw-trim',CATALOG.trimColors,'trim');
+
+/* ============ 3D ============ */
+let renderer,scene,camera,controls,group,ctr=new THREE.Vector3(),span=20;
+function init3D(){if(renderer)return resize3D();const el=$('#three');
+  renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(window.devicePixelRatio);renderer.outputColorSpace=THREE.SRGBColorSpace;
+  el.appendChild(renderer.domElement);scene=new THREE.Scene();scene.background=new THREE.Color('#dfe6ea');
+  camera=new THREE.PerspectiveCamera(50,1,.1,500);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+  scene.add(new THREE.HemisphereLight('#ffffff','#b9a98f',1.6));const sun=new THREE.DirectionalLight('#fff3e0',1.4);sun.position.set(20,40,10);scene.add(sun);
+  resize3D();(function loop(){requestAnimationFrame(loop);if(!$('#three').hidden){controls.update();renderer.render(scene,camera);}})();}
+function resize3D(){if(!renderer)return;const r=$('#stage').getBoundingClientRect();renderer.setSize(r.width,r.height);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
+const texCache={};
+function tex(key,w,h,fn){if(texCache[key])return texCache[key];const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return texCache[key]=t;}
+function shade(hex,a){const c=new THREE.Color(hex);c.offsetHSL(0,0,a);return'#'+c.getHexString();}
+function doorTex(style,color){return tex(`d-${style}-${color}`,256,600,(g,W,H)=>{g.fillStyle=color;g.fillRect(0,0,W,H);
+  const panel=(x,y,w,h)=>{g.fillStyle=shade(color,-.06);g.fillRect(x,y,w,h);g.strokeStyle=shade(color,-.18);g.lineWidth=4;g.strokeRect(x+3,y+3,w-6,h-6);g.strokeStyle=shade(color,.1);g.lineWidth=2;g.strokeRect(x+10,y+10,w-20,h-20);};
+  const glass=(x,y,w,h,cols=1)=>{g.fillStyle='#9fb6c4';g.fillRect(x,y,w,h);g.fillStyle='rgba(255,255,255,.35)';g.beginPath();g.moveTo(x,y+h*.6);g.lineTo(x+w*.5,y);g.lineTo(x+w*.7,y);g.lineTo(x,y+h*.9);g.fill();
+    g.strokeStyle=shade(color,-.15);g.lineWidth=6;g.strokeRect(x,y,w,h);for(let i=1;i<cols;i++){g.beginPath();g.moveTo(x+w*i/cols,y);g.lineTo(x+w*i/cols,y+h);g.stroke();}};
+  const m=26;
+  if(style==='6panel'){panel(m,m,95,90);panel(W-m-95,m,95,90);panel(m,140,95,210);panel(W-m-95,140,95,210);panel(m,380,95,195);panel(W-m-95,380,95,195);}
+  if(style==='shaker1')panel(m+8,m+8,W-2*m-16,H-2*m-16);
+  if(style==='5panel')for(let i=0;i<5;i++)panel(m,m+i*((H-2*m)/5)+4,W-2*m,(H-2*m)/5-8);
+  if(style==='2panel'){panel(m,m,95,H-2*m);panel(W-m-95,m,95,H-2*m);}
+  if(style==='craftsman'){glass(m,m,W-2*m,150,3);g.fillStyle=shade(color,.08);g.fillRect(m-8,m+160,W-2*m+16,16);panel(m,m+200,95,H-m*2-200);panel(W-m-95,m+200,95,H-m*2-200);}
+  if(style==='fulllite')glass(m+10,m+10,W-2*m-20,H-2*m-20);
+  if(style==='flush'){g.fillStyle=shade(color,-.03);g.fillRect(8,8,W-16,H-16);}
+  g.fillStyle='#b8a36a';g.beginPath();g.arc(W-30,H*.54,10,0,7);g.fill();g.fillStyle='#8c7a48';g.fillRect(W-34,H*.54-40,8,26);});}
+function winTex(style,grid){return tex(`w-${style}-${grid}`,300,400,(g,W,H)=>{g.fillStyle='#f6f6f2';g.fillRect(0,0,W,H);
+  const sashes=style==='dh'?[[16,16,W-32,H/2-22],[16,H/2+6,W-32,H/2-22]]:[[18,18,W-36,H-36]];
+  for(const[x,y,w,h]of sashes){g.fillStyle='#a9bfcc';g.fillRect(x,y,w,h);const gr=g.createLinearGradient(x,y,x+w,y+h);gr.addColorStop(0,'rgba(255,255,255,.45)');gr.addColorStop(.5,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(x,y,w,h);
+    g.strokeStyle='#f6f6f2';g.lineWidth=6;
+    if(grid==='colonial'){for(let i=1;i<3;i++){g.beginPath();g.moveTo(x+w*i/3,y);g.lineTo(x+w*i/3,y+h);g.stroke();}for(let i=1;i<(style==='dh'?2:3);i++){g.beginPath();g.moveTo(x,y+h*i/(style==='dh'?2:3));g.lineTo(x+w,y+h*i/(style==='dh'?2:3));g.stroke();}}
+    if(grid==='prairie'){const d=26;g.beginPath();g.moveTo(x+d,y);g.lineTo(x+d,y+h);g.moveTo(x+w-d,y);g.lineTo(x+w-d,y+h);g.moveTo(x,y+d);g.lineTo(x+w,y+d);g.moveTo(x,y+h-d);g.lineTo(x+w,y+h-d);g.stroke();}}
+  if(style==='cs'){g.fillStyle='#c9c6bc';g.fillRect(W-30,H/2-20,8,40);}});}
+function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse(o=>o.geometry&&o.geometry.dispose());}group=new THREE.Group();scene.add(group);
+  const room=S.rooms.find(r=>r.id===S.mainRoom);if(!room)return;const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
+  const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cz=pts.reduce((a,p)=>a+p[1],0)/pts.length;ctr.set(cx,0,cz);
+  span=Math.max(...pts.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))*2;
+  const s=S.sel,ca=byId('casing',s.casing),ba=byId('base',s.base),cw=ca.widthIn/12,bh=ba.heightIn/12;
+  const M={wall:new THREE.MeshStandardMaterial({color:'#e9e3d8',roughness:.95}),trim:new THREE.MeshStandardMaterial({color:s.trim,roughness:.5}),
+    jamb:new THREE.MeshStandardMaterial({color:s.trim,roughness:.6}),floor:new THREE.MeshStandardMaterial({color:'#b48a5e',roughness:.8,side:THREE.DoubleSide})};
+  const box=(w,h,d,mat,pos,ry)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.copy(pos);m.rotation.y=ry;group.add(m);return m;};
+  // floor
+  const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));const fl=new THREE.Mesh(new THREE.ShapeGeometry(sh),M.floor);fl.rotation.x=Math.PI/2;group.add(fl);
+  // floor planks lines
+  for(const[i,[a,b]]of pts.map((p,i)=>[i,[p,pts[(i+1)%pts.length]]])){
+    const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)continue;const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,nx=A>0?-uz:uz,nz=A>0?ux:-ux,ry=-Math.atan2(uz,ux);
+    const at=(t,off,y)=>new THREE.Vector3(a[0]+ux*t+nx*off,y,a[1]+uz*t+nz*off);
+    const ops=[];
+    for(const d of S.doors){const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:d.h/12,sill:0,door:d});}
+    for(const w of S.windows){const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
+    ops.sort((p,q)=>p.t-q.t);
+    const wall=(s0,s1,y0,y1)=>{if(s1-s0<.01||y1-y0<.01)return;box(s1-s0,y1-y0,T,M.wall,at((s0+s1)/2,-T/2,(y0+y1)/2),ry);};
+    const base=(s0,s1)=>{if(s1-s0<.05)return;box(s1-s0,bh,.06,M.trim,at((s0+s1)/2,.03,bh/2),ry);};
+    let cur=0,bcur=0;
+    for(const o of ops){const s0=Math.max(cur,o.t-o.w/2),s1=Math.min(L,o.t+o.w/2);wall(cur,s0,0,Hc);wall(s0,s1,o.top,Hc);
+      if(o.win)wall(s0,s1,0,o.sill);
+      // jamb lining
+      box(s1-s0,.06,T,M.jamb,at((s0+s1)/2,-T/2,o.top),ry);box(.06,o.top-o.sill,T,M.jamb,at(s0,-T/2,(o.top+o.sill)/2),ry);box(.06,o.top-o.sill,T,M.jamb,at(s1,-T/2,(o.top+o.sill)/2),ry);
+      // casing (interior face)
+      const y0=o.win?o.sill-cw*.4:0,legH=o.top+cw-y0;
+      box(cw,legH,.07,M.trim,at(s0-cw/2,.035,y0+legH/2),ry);box(cw,legH,.07,M.trim,at(s1+cw/2,.035,y0+legH/2),ry);
+      box(s1-s0+2*cw+.08,cw*1.1,.09,M.trim,at((s0+s1)/2,.045,o.top+cw*.55),ry);
+      if(o.win){box(s1-s0+2*cw+.25,.08,.32,M.trim,at((s0+s1)/2,.12,o.sill),ry);
+        const wn=byId('window',s.window);const g=new THREE.Mesh(new THREE.PlaneGeometry(s1-s0,o.top-o.sill),new THREE.MeshStandardMaterial({map:winTex(wn.style,s.grid),roughness:.3,side:THREE.DoubleSide}));
+        g.position.copy(at((s0+s1)/2,-T/2,(o.top+o.sill)/2));g.rotation.y=ry;group.add(g);}
+      if(o.door){const ext=o.door.type==='ext',st=byId(ext?'extDoor':'intDoor',ext?s.extDoor:s.intDoor).style,col=ext?s.extColor:s.intColor;
+        const mat=new THREE.MeshStandardMaterial({map:doorTex(st,col),roughness:.55});const edge=new THREE.MeshStandardMaterial({color:col});
+        const mats=[edge,edge,edge,edge,mat,mat];
+        const m=new THREE.Mesh(new THREE.BoxGeometry(s1-s0-.04,o.top-.03,.15),mats);m.position.copy(at((s0+s1)/2,-T/2,(o.top-.03)/2));m.rotation.y=ry;
+        if(o.door.hand==='RH'){m.scale.x=-1;}group.add(m);
+        base(bcur,s0-cw);bcur=s1+cw;}
+      cur=s1;}
+    wall(cur,L,0,Hc);base(bcur,L);
+  }
+}
+function camDoll(){if(!camera)return;controls.target.set(ctr.x,3,ctr.z);camera.position.set(ctr.x+span*.55,span*.95+6,ctr.z+span*1.05);controls.update();}
+function camIn(){if(!camera)return;controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);controls.update();}
+$('#v-doll').onclick=camDoll;$('#v-in').onclick=camIn;
+
+/* ============ INIT ============ */
+try{const b=localStorage.getItem(KEY+'-bg');if(b){const i=new Image();i.src=b;i.decode().then(()=>{bg=i;fit();});}}catch(e){}
+window.addEventListener('resize',resize);setTool('select');resize();fit();refresh();
+if(!S.rooms.length)status('Load a PDF plan or click “Load demo plan” to start');
+</script>
+</body>
+</html>
