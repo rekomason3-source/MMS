@@ -32,8 +32,15 @@ Cost is about $0.20–$1.00 per plan set, depending on page count; the app shows
 - Unclear swing = **VERIFY SWING**. Confidence is High/Medium/Low; status is Clean/Review/Verify.
 - Identical doors are grouped by size, swing, style, jamb and hardware, with their source marks listed.
 - **Pricing comes only from Advantage Sheets 2-18-26**, checked against `MMS_Advantage_SKU_list_2026-10-31.csv`. Unmatched items become `MMS REVIEW` lines with no price.
+- **Casing sets:** one PFJ 9e 5-piece set trims both sides of one door up to 3/0. Exterior and garage doors count one side.
 - **Window casing rule is set per job:** 4 sides (2H + 2W, picture frame) or 3 sides (2H + W, stool/apron below). Exports record which one was used.
 - **Crown** is optional (MDF Crown 49 / 46 / 45 / 5" Cove). When on, it is figured from the full room perimeter plus waste, in 16' sticks.
+
+## Import a takeoff file (no API key)
+**Import takeoff file** (step 1) loads a `.json` takeoff in the same format the AI reader returns. Use it when a Claude session reads the plan for you. Example: `samples/jada_150_griffin_takeoff.json`.
+
+## 3D review room
+If no room is drawn, step 3 builds a review room automatically: one of each door size and type on the back and right walls, and one of each window size on the left wall. Draw a room and pick it to see the real room instead.
 
 ## Spruce / ECI CSV
 **Export Spruce / ECI CSV** writes `Item, Description, Qnty, Qty U/M, Unit Price, Price U/M, Disc, Ext Amt, ItemSet`, the same column order as the 812 Rocheblave export.

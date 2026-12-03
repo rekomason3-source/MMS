@@ -91,7 +91,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <label style="flex:1">Anthropic API key <input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off"></label>
       <button class="b" id="ai-keysave">Save key</button>
     </div>
-    <div class="row"><button class="b p" id="ai-read" disabled>Read plan with AI</button><span id="ai-cost" style="font-size:12px;color:var(--mute)"></span></div>
+    <div class="row"><button class="b p" id="ai-read" disabled>Read plan with AI</button><label class="b" style="flex-direction:row;cursor:pointer;color:var(--ink)">Import takeoff file<input type="file" id="ai-file" accept=".json" hidden></label><span id="ai-cost" style="font-size:12px;color:var(--mute)"></span></div>
     <div id="ai-out" class="note">Load a plan PDF, then click <b>Read plan with AI</b>. The AI reads the door schedule, window schedule and wall legend, and fills in the takeoff. Staff still verify every item.</div>
     <div id="unplaced"></div>
     <h3>Wall legend (from plan)</h3>
@@ -174,6 +174,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <select id="mainroom" style="flex:1"></select>
       <label>Ceiling (ft) <input type="number" id="ceil" step="0.5" value="8"></label>
     </div>
+    <div id="rv-note" class="note" hidden></div>
     <h3>Interior doors (default line)</h3>
     <div class="row"><select id="s-intStyle" style="flex:1"></select></div>
     <div class="swatches" id="sw-intColor"></div>
@@ -370,7 +371,7 @@ function takeoff(){
   let casLF=0;const sets={68:0,80:0};
   for(const r of doors){if(!r.sides)continue;if(cas.set68&&r.H&&r.d.w<=36)sets[r.H]+=r.sides;else casLF+=r.sides*(2*r.d.h/12+r.d.w/12+0.5);}
   const win3=S.winCase==='3side';for(const w of S.windows)casLF+=win3?2*w.h/12+w.w/12:2*w.h/12+2*w.w/12+0.67;
-  for(const H of[68,80])if(sets[H]){const s=cas['set'+H];add(s[0],s[2],sets[H]*U,'SET',s[1],'One set per door side');}
+  for(const H of[68,80])if(sets[H]){const s=cas['set'+H],n=Math.ceil(sets[H]*U/2);add(s[0],s[2],n,'SET',s[1],`1 set (5 pcs) trims both sides of 1 door; ${sets[H]*U} sides`);}
   const casSticks=Math.ceil(casLF*wf/cas.len);if(casSticks)add(cas.sku,`${cas.name} - ${cas.len}'`,casSticks*cas.len*U,'LF',cas.lf,`${casSticks*U} pcs @ ${cas.len}' (windows + wide openings)`);
   // base
   const rooms=S.rooms.map(r=>{const per=perim(r.pts)/k(),ded=S.doors.filter(d=>onRoom(r,d)).reduce((a,d)=>a+d.w/12,0);return{name:r.name,area:Math.abs(area(r.pts))/k()**2,per,ded,base:Math.max(0,per-ded)};});
@@ -381,7 +382,7 @@ function takeoff(){
   // windows
   const wins=S.windows.map(w=>{const m=matchWindow(w);let sku=m?.sku,price=m?.price,name=m?.name;
     if(m?.grid&&S.sel.grid!=='none'){[sku,price]=m.grid[S.sel.grid];name+=S.sel.grid==='2over2'?' GBD 2/2':' GBD 4/4';}
-    return{...w,rooms:roomsOf(w).map(r=>r.name).concat(w.x==null&&w.room?[w.room]:[]),m,sku,price,name:name||`${fi(w.w)} × ${fi(w.h)} (${w.w}×${w.h})`};});
+    return{...w,rooms:roomsOf(w).map(r=>r.name).concat(w.x==null&&w.room?[w.room]:[]),m,sku,price,name:name||`${fi(w.w)}${fi(w.h)} (${w.w}″×${w.h}″)`};});
   for(const w of wins){if(w.sku)add(w.sku,`Window ${w.name}`,U,'EA',w.price);else add('MMS REVIEW',`Window ${w.name} — non-stock size`,U,'EA',null,'Special order / suggest stock size');}
   const verify=[];
   for(const r of doors)for(const i of r.issues)verify.push({type:i.type,mark:r.mark,problem:i.problem,action:i.action});
@@ -684,8 +685,20 @@ function winTex(fixed,grid){return tex(`w-${fixed}-${grid}`,300,400,(g,W,H)=>{g.
     g.strokeStyle='#f6f6f2';g.lineWidth=6;
     if(grid!=='none'){g.beginPath();g.moveTo(x+w/2,y);g.lineTo(x+w/2,y+h);g.stroke();}
     if(grid==='4over4'){g.beginPath();g.moveTo(x,y+h/2);g.lineTo(x+w,y+h/2);g.stroke();}}});}
+function reviewRoom(){const K=k(),ws=[...new Map(S.windows.map(w=>[w.w+'x'+w.h,w])).values()];
+  const G=[...new Map(doorGroups().map(g=>[[g.code,g.kind,g.ext,g.style].join('|'),g])).values()];
+  if(!G.length&&!ws.length)return null;const gap=1,W=28,D=22;
+  const walls=[[W,(c)=>[c,0]],[D,(c)=>[W,c]],[D,(c)=>[0,D-c]]];// doors: back + right wall; windows: left wall
+  const doors=[],windows=[];let wi=0,t=gap;
+  for(const g of G){const w=g.d.w/12;while(wi<2&&t+w>walls[wi][0]-gap){wi++;t=gap;}if(wi>=2)break;
+    const[x,y]=walls[wi][1](t+w/2);doors.push({...g.d,x:x*K,y:y*K});t+=w+gap;}
+  wi=2;t=gap;for(const w of ws){const ww=w.w/12;if(t+ww>walls[2][0]-gap)break;
+    const[x,y]=walls[wi][1](t+ww/2);windows.push({...w,x:x*K,y:y*K});t+=ww+gap;}
+  return{pts:[[0,0],[W*K,0],[W*K,D*K],[0,D*K]],doors,windows,nd:doors.length,td:G.length,nw:windows.length,tw:ws.length};}
 function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse(o=>o.geometry&&o.geometry.dispose());}group=new THREE.Group();scene.add(group);
-  const room=S.rooms.find(r=>r.id===S.mainRoom);if(!room)return;const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
+  let room=S.rooms.find(r=>r.id===S.mainRoom),DOORS=S.doors,WINS=S.windows;$('#rv-note').hidden=!!room;
+  if(!room){const rv=reviewRoom();if(!rv)return;room={pts:rv.pts};DOORS=rv.doors;WINS=rv.windows;
+    $('#rv-note').innerHTML=`<b>Review room</b> (auto, not to scale): one of each door type (${rv.nd} of ${rv.td}) and window size (${rv.nw} of ${rv.tw}). Draw a room on the plan and pick it above to see the real room.`;}const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
   const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cz=pts.reduce((a,p)=>a+p[1],0)/pts.length;ctr.set(cx,0,cz);
   span=Math.max(...pts.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))*2;
   const s=S.sel,cw=casingP().widthIn/12,bh=baseP().heightIn/12;
@@ -697,8 +710,8 @@ function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse
     const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)return;const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,nx=A>0?-uz:uz,nz=A>0?ux:-ux,ry=-Math.atan2(uz,ux);
     const at=(t,off,y)=>new THREE.Vector3(a[0]+ux*t+nx*off,y,a[1]+uz*t+nz*off);
     const ops=[];
-    for(const d of S.doors){const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:Math.min(d.h/12,Hc-.05),sill:0,door:d});}
-    for(const w of S.windows){const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
+    for(const d of DOORS){if(d.x==null)continue;const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:Math.min(d.h/12,Hc-.05),sill:0,door:d});}
+    for(const w of WINS){if(w.x==null)continue;const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
     ops.sort((p,q)=>p.t-q.t);
     const wall=(s0,s1,y0,y1)=>{if(s1-s0<.01||y1-y0<.01)return;box(s1-s0,y1-y0,T,M.wall,at((s0+s1)/2,-T/2,(y0+y1)/2),ry);};
     const base=(s0,s1)=>{if(s1-s0<.05)return;box(s1-s0,bh,.06,M.trim,at((s0+s1)/2,.03,bh/2),ry);};
@@ -739,6 +752,8 @@ How to read the plans:
 - Start from the door schedule and window schedule. Use plan tags, callouts and elevations to fill gaps. Where the schedule and the drawing disagree, use the schedule and say so in "source".
 - Never guess a critical field. Plans are imperfect, so a VERIFY that staff can check is worth more than a confident guess. If handing is not shown or not clear, use VERIFY. Pairs, pockets, bifolds and cased openings take hand "NA".
 - Convert handing as written: "R/H", "RH", "right hand inswing" → RH; the left equivalents → LH.
+- When handing is not written, read it from the plan symbol using the MMS convention: stand on the approach side (the hall or more public room; for exterior and garage doors, the outside or garage side) facing the door. Hinges on your left = LH, on your right = RH, whichever way the door swings.
+- Walls can be mixed (for example 2x6 at the front and rear entries, 2x4 elsewhere). For each door, look at the wall it sits in and put "2x4 wall" or "2x6 wall" in jamb_note when you can tell.
 - Leave out garage overhead doors. Include garage-to-house doors and mark them fire_rated when the plans show or note a rating.
 - Sizes are in inches: 3'-0" = 36, 2'-8" = 32, 6'-8" = 80, 8'-0" = 96. For a pair, width_in is the full opening width (for example, a 4'-0" pair is 48).
 - When one schedule row covers several identical openings, return one row with qty set and all of their marks, comma-separated, in "mark".
@@ -798,6 +813,9 @@ async function aiRead(){
   }finally{clearInterval(tick);btn.disabled=false;}
 }
 $('#ai-read').onclick=aiRead;
+$('#ai-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const o=JSON.parse(await f.text());if(!Array.isArray(o.doors))throw new Error('No doors list in file');if(o.job)S.job=o.job;aiImport(o,0,0);}
+  catch(err){status('Could not import: '+err.message);}e.target.value='';};
 function mapStyle(txt,ext){const t=(txt||'').toLowerCase();
   if(ext)return /vista|6[\s-]*lite/.test(t)?'vista':/logan|smooth|flush/.test(t)?'logan':'other';
   return /2[\s-]*panel|two[\s-]*panel|logan|square top/.test(t)?'adv2p':'other';}
@@ -809,7 +827,7 @@ function aiImport(o,cost,secs){
   if(o.project_type&&o.project_type!=='Unknown')S.ptype=o.project_type;
   const split=m=>String(m||'').split(/\s*,\s*/).filter(Boolean);
   for(const r of o.doors||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length),ext=r.location==='exterior';
-    const j=(r.jamb_note||'').toLowerCase(),wall=/6[\s-]*9\/16/.test(j)?'2x6':/4[\s-]*9\/16/.test(j)?'2x4':'auto';
+    const j=(r.jamb_note||'').toLowerCase(),wall=/6[\s-]*9\/16|2x6/.test(j)?'2x6':/4[\s-]*9\/16|2x4/.test(j)?'2x4':'auto';
     const hwT=(r.hardware_note||'').toLowerCase(),hw=/black|blk/.test(hwT)?'BLK':/bronze|orb|brass|chrome|polished/.test(hwT)?'VERIFY':'SN';
     for(let i=0;i<n;i++)S.doors.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'AI'}-${i+1}`,x:null,y:null,
       kind:r.kind,type:ext?'ext':'int',w:r.width_in,h:r.height_in,hand:r.kind==='swing'?(['LH','RH'].includes(r.hand)?r.hand:'VERIFY'):'',
@@ -819,7 +837,7 @@ function aiImport(o,cost,secs){
     for(let i=0;i<n;i++)S.windows.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'W'}-${i+1}`,x:null,y:null,w:r.width_in,h:r.height_in,sill:24,room:r.room||'',notes:r.type||''});}
   commit();
   const nd=S.doors.filter(d=>d.ai).length,nw=S.windows.filter(w=>w.ai).length;
-  $('#ai-cost').textContent=`≈ $${cost.toFixed(2)} · ${Math.round(secs)}s`;
+  $('#ai-cost').textContent=cost?`≈ $${cost.toFixed(2)} · ${Math.round(secs)}s`:'Imported from takeoff file';
   $('#ai-out').innerHTML=`<b>AI found ${nd} doors and ${nw} windows.</b><br>Wall legend: Ext <b>${esc(L.exterior)}</b> / Int <b>${esc(L.interior)}</b>${L.evidence?' · '+esc(L.evidence):''}`+
     ((o.notes||[]).length?'<br>'+o.notes.map(n=>'• '+esc(n)).join('<br>'):'')+'<br>Open <b>2 · Takeoff &amp; Export</b> to review. Check every VERIFY item against the plan.';
   status('AI read complete');}
