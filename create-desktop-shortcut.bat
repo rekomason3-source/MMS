@@ -12,7 +12,7 @@ echo Creating desktop shortcut for Spruce POS...
 
 powershell -NoProfile -Command ^
   "$ws = New-Object -ComObject WScript.Shell; " ^
-  "$s = $ws.CreateShortcut('%DESKTOP%\%SHORTCUT_NAME%.lnk'); " ^
+  "$s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\%SHORTCUT_NAME%.lnk'); " ^
   "$s.TargetPath = '%SCRIPT_DIR%launch-spruce.vbs'; " ^
   "$s.WorkingDirectory = '%SCRIPT_DIR%'; " ^
   "$s.IconLocation = 'shell32.dll,13'; " ^
