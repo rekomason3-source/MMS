@@ -112,7 +112,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
     <div id="opts-door">
       <h3>New door</h3>
       <div class="row">
-        <label>Kind <select id="d-kind"><option value="swing">Swing</option><option value="pair">Pair</option><option value="pocket">Pocket</option><option value="bifold">Bifold</option><option value="cased">Cased Opening</option></select></label>
+        <label>Kind <select id="d-kind"><option value="swing">Swing</option><option value="pair">Pair</option><option value="pocket">Pocket</option><option value="bifold">Bifold</option><option value="bypass">Bypass (sliding)</option><option value="cased">Cased Opening</option></select></label>
         <label>Int / Ext <select id="d-type"><option value="int">Interior</option><option value="ext">Exterior</option></select></label>
         <label>Hand <select id="d-hand"><option>VERIFY</option><option>LH</option><option>RH</option></select></label>
       </div>
@@ -298,7 +298,7 @@ const roomsOf=item=>S.rooms.filter(r=>onRoom(r,item));
 /* ============ MMS NORMALIZATION & RULES ============ */
 const fi=n=>`${Math.floor(n/12)}${n%12}`;                          // 36 -> "30", 80 -> "68"
 const sizeCode=d=>fi(d.w)+fi(d.h)+(d.kind==='pair'?' PR':'');
-const KIND_HAND={pair:'Pair',pocket:'Pocket',bifold:'Bifold',cased:'Cased Opening'};
+const KIND_HAND={pair:'Pair',pocket:'Pocket',bifold:'Bifold',bypass:'Bypass',cased:'Cased Opening'};
 function resolve(d){
   const kind=d.kind||'swing', type=d.type, ext=type==='ext';
   const wall=(d.wall&&d.wall!=='auto')?d.wall:S.legend[ext?'ext':'int'];
@@ -330,14 +330,15 @@ function resolve(d){
   if(d.fire)add('Fire Rating',ext?'Fire-rated exterior opening.':'Fire-rated opening (garage-to-house?).','Confirm fire rating, closer and threshold');
   if(jamb==='6-9/16'&&style!=='other')add('Value Eng.','2x6 wall needs 6-9/16 jamb; Advantage prehungs stock 4-9/16.',kind==='cased'?'Add 6-9/16 jamb upcharge':'Special order 6-9/16 or extension jamb');
   if(!H)add('Odd Size',`Height ${d.h}″ is not 6/8 or 8/0.`,'Review — likely special order');
-  else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
+  else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&kind!=='bypass'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
   if(style==='other')add('Spec Needed','Door style not on Advantage program.','Get exact spec / special order quote');
   if(d.aiConf==='Low')add('AI Low Confidence','AI could not read this opening clearly.','Check against plan and schedule');
   if(kind==='bifold')add('Bifold','Bifold not on Advantage program.','Quote separately');
+  if(kind==='bypass')add('Bypass','Bypass slider not on Advantage program.','Quote separately: slabs + track kit');
   if(kind==='cased'&&jamb==='6-9/16'&&H){price=(price||0)+ADV.casedAdd69[H][1];desc+=' + 6-9/16 jamb add';}
   const low=issues.some(i=>/Missing Swing|Missing Jamb/.test(i.type));
   const conf=low?'Low':issues.length?'Medium':'High', status=low?'Verify':issues.length?'Review':'Clean';
-  const sides=kind==='cased'?0:ext?1:2;
+  const sides=kind==='cased'?0:(ext||kind==='bypass')?1:2;
   return{d,mark:d.mark,kind,type,ext,code,hand,style,styleName:kind==='cased'?'Cased Opening':(STYLE_NAMES[style]||style),jamb,wall,hw,hwFn,fire:!!d.fire,rooms,issues,sku,price,desc,conf,status,sides,H};
 }
 const RANK={High:0,Medium:1,Low:2},SRANK={Clean:0,Review:1,Verify:2};
@@ -387,7 +388,8 @@ function takeoff(){
   const verify=[];
   for(const r of doors)for(const i of r.issues)verify.push({type:i.type,mark:r.mark,problem:i.problem,action:i.action});
   for(const w of wins)if(w.aiConf==='Low')verify.push({type:'AI Low Confidence',mark:w.mark,problem:'AI could not read this window clearly.',action:'Check against plan and schedule'});
-  for(const w of wins)if(!w.m)verify.push({type:'Non-Stock',mark:w.mark,problem:`Window ${w.w}×${w.h} not on Advantage program.`,action:'Suggest stock size or special order'});
+  const ns=new Map();for(const w of wins)if(!w.m){const key=w.w+'×'+w.h;if(!ns.has(key))ns.set(key,[]);ns.get(key).push(w.mark);}
+  for(const[key,mk]of ns)verify.push({type:'Non-Stock',mark:mk.join(', '),problem:`${mk.length} window(s) ${key} not on Advantage program.`,action:'Suggest stock size or special order'});
   if(S.legend.ext==='VERIFY'||S.legend.int==='VERIFY')verify.unshift({type:'Wall Legend',mark:'All',problem:'Wall-type legend not confirmed.',action:'Read plan legend for 2x4 / 2x6 walls'});
   const L=[...lines.values()];
   return{doors,wins,rooms,verify,lines:L,casLF,baseLF,crownLF,cr,wf,U,cas,bas,
@@ -466,6 +468,8 @@ function fit(){const r=cv.getBoundingClientRect();let w,h;
     const x0=Math.min(...xs)-50,y0=Math.min(...ys)-50;w=Math.max(...xs)+50-x0;h=Math.max(...ys)+50-y0;view.s=Math.min(r.width/w,r.height/h);view.ox=-x0*view.s+(r.width-w*view.s)/2;view.oy=-y0*view.s+(r.height-h*view.s)/2;return draw();}
   if(bg){w=bg.width;h=bg.height}else{w=1000;h=700}
   view.s=Math.min(r.width/w,r.height/h)*.95;view.ox=(r.width-w*view.s)/2;view.oy=(r.height-h*view.s)/2;draw();}
+const parseFt=t=>{t=String(t??'').replace(/[″“”]/g,'"').replace(/[′‘’]/g,"'").trim();if(/^\d+(\.\d+)?$/.test(t))return +t;
+  const m=t.match(/^(\d+(?:\.\d+)?)\s*'\s*-?\s*(?:(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?\s*"?)?$/);return m?+m[1]+((+m[2]||0)+(m[3]?m[3]/m[4]:0))/12:NaN;};
 const toW=(mx,my)=>[(mx-view.ox)/view.s,(my-view.oy)/view.s];
 function draw(){
   if(!cv.width)return;const W=cv.width/dpr,H=cv.height/dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
@@ -503,6 +507,7 @@ function drawOpening(o,isDoor,px){
     if(kind==='pair'){arcDoor(x0,y0,ux,uy,half,sgn,1,px);arcDoor(x1,y1,ux,uy,half,sgn,-1,px);}
     if(kind==='pocket'){ctx.setLineDash([5*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x0-ux*half*2,y0-uy*half*2);ctx.stroke();ctx.setLineDash([]);}
     if(kind==='bifold'){const nx=-uy*sgn*half*.35,ny=ux*sgn*half*.35;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(o.x-ux*half/2+nx,o.y-uy*half/2+ny);ctx.lineTo(o.x,o.y);ctx.lineTo(o.x+ux*half/2+nx,o.y+uy*half/2+ny);ctx.lineTo(x1,y1);ctx.stroke();}
+    if(kind==='bypass'){const nx=-uy*sgn*3*px,ny=ux*sgn*3*px,e=half*.15;ctx.beginPath();ctx.moveTo(x0+nx,y0+ny);ctx.lineTo(o.x+ux*e+nx,o.y+uy*e+ny);ctx.moveTo(o.x-ux*e-nx,o.y-uy*e-ny);ctx.lineTo(x1-nx,y1-ny);ctx.stroke();}
     ctx.lineWidth=(selected===o?6:4)*px;if(kind==='cased')ctx.setLineDash([3*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();ctx.setLineDash([]);
   }else{ctx.lineWidth=(selected===o?3:1.6)*px;for(const off of[-2.5,2.5]){ctx.beginPath();ctx.moveTo(x0-uy*off*px,y0+ux*off*px);ctx.lineTo(x1-uy*off*px,y1+ux*off*px);ctx.stroke();}}
   ctx.fillStyle=col;ctx.font=`600 ${10*px}px system-ui`;ctx.textAlign='center';
@@ -525,7 +530,7 @@ window.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse
   if(drag||pending.length)draw();});
 window.addEventListener('mouseup',e=>{if(!drag)return;const d=drag;drag=null;if(!d.moved&&tool==='select'&&e.target===cv){selected=hit(toW(...mouse));showEditor();draw();}});
 cv.addEventListener('click',()=>{if(tool==='select'||spaceDown)return;const p=snapPt(toW(...mouse));
-  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFloat(prompt('Real distance between these two points, in FEET (e.g. 12.5):'));
+  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFt(prompt('Real distance between these two points. Feet, or as written on the plan: 12.5   or   47\'-1 1/2"'));
       if(ft>0){snap();S.pxPerFt=Math.hypot(pending[1][0]-pending[0][0],pending[1][1]-pending[0][1])/ft;}pending=[];commit();}draw();return;}
   if(tool==='room'){if(pending.length>2&&p[0]===pending[0][0]&&p[1]===pending[0][1])return closeRoom();pending.push(p);draw();return;}
   if(tool==='place'){const o=[...S.doors,...S.windows].find(x=>x.id===placeId);const ne=nearestEdge(p);snap();
@@ -557,7 +562,7 @@ function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;i
     <div class="row"><button class="b" data-act="main">${o.id===S.mainRoom?'★ Main room':'Make main room'}</button><button class="b" data-act="del">Delete</button></div>`;
   else if('kind' in o){const r=resolve(o);
     h=`<div class="row"><label>Mark <input data-k="mark" value="${esc(o.mark)}" style="width:70px"></label>
-      <label>Kind <select data-k="kind">${['swing','pair','pocket','bifold','cased'].map(v=>opt(v,o.kind)).join('')}</select></label>
+      <label>Kind <select data-k="kind">${['swing','pair','pocket','bifold','bypass','cased'].map(v=>opt(v,o.kind)).join('')}</select></label>
       <label>Int/Ext <select data-k="type">${opt('int',o.type,'Interior')}${opt('ext',o.type,'Exterior')}</select></label></div>
      <div class="row"><label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
       ${o.kind==='swing'?`<label>Hand <select data-k="hand">${['VERIFY','LH','RH'].map(v=>opt(v,o.hand)).join('')}</select></label>`:''}
@@ -578,15 +583,17 @@ function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;i
     if(a==='flip')o.flip=!o.flip;if(a==='main')S.mainRoom=o.id;commit();showEditor();});}
 
 /* ============ LOADING PLANS ============ */
-let planDoc=null;
+let planDoc=null,pdfDoc=null;
+async function showPdfPage(){if(!pdfDoc)return;const n=Math.min(Math.max(1,+$('#page').value||1),pdfDoc.numPages);$('#page').value=n;
+  const page=await pdfDoc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${pdfDoc.numPages}. Pick the floor plan page, then set the scale.`);draw();}
+$('#page').onchange=()=>showPdfPage().catch(err=>status('Could not show page: '+err.message));
 const toB64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;status('Loading plan…');
   try{const isPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
     planDoc={name:f.name,media:isPdf?'application/pdf':(f.type||'image/png'),size:f.size,b64:await toB64(f)};$('#ai-read').disabled=false;if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-      const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,+$('#page').value||1),doc.numPages);
-      const page=await doc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
-      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${doc.numPages} loaded. Set the scale next.`);}
-    else{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded. Set the scale next.');}
+      pdfDoc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;await showPdfPage();}
+    else{pdfDoc=null;const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded. Set the scale next.');}
     snap();Object.assign(S,{pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,dn:1,wn:1});selected=null;showEditor();commit();fit();setTool('scale');
   }catch(err){status('Could not load file: '+err.message);}};
 $('#demo').onclick=()=>{snap();bg=null;const g=20,o=60,P=(x,y)=>[o+x*g,o+y*g],R=(name,x0,y0,x1,y1)=>({id:S.nextId++,name,pts:[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]});
@@ -735,7 +742,9 @@ function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse
       cur=s1;}
     wall(cur,L,0,Hc);base(bcur,L);});}
 function camDoll(){if(!camera)return;controls.target.set(ctr.x,3,ctr.z);camera.position.set(ctr.x+span*.55,span*.95+6,ctr.z+span*1.05);controls.update();}
-function camIn(){if(!camera)return;controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);controls.update();}
+function camIn(){if(!camera)return;const K=k(),d=S.doors.find(d=>d.x!=null&&roomsOf(d).some(r=>r.id===S.mainRoom));
+  if(d){const tx=d.x/K,tz=d.y/K,dx=tx-ctr.x,dz=tz-ctr.z,L=Math.hypot(dx,dz)||1;controls.target.set(tx,4,tz);camera.position.set(ctr.x-dx/L*L*.35,5,ctr.z-dz/L*L*.35);}
+  else{controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);}controls.update();}
 $('#v-doll').onclick=camDoll;$('#v-in').onclick=camIn;
 
 
@@ -750,7 +759,8 @@ Extract every door opening, every window, and the wall-type legend.
 
 How to read the plans:
 - Start from the door schedule and window schedule. Use plan tags, callouts and elevations to fill gaps. Where the schedule and the drawing disagree, use the schedule and say so in "source".
-- Never guess a critical field. Plans are imperfect, so a VERIFY that staff can check is worth more than a confident guess. If handing is not shown or not clear, use VERIFY. Pairs, pockets, bifolds and cased openings take hand "NA".
+- Never guess a critical field. Plans are imperfect, so a VERIFY that staff can check is worth more than a confident guess. If handing is not shown or not clear, use VERIFY. Pairs, pockets, bifolds, bypass (double sliding) doors and cased openings take hand "NA".
+- Renovations: the legend may mark existing walls and no-work areas. Include only doors that are tagged or clearly new. List untagged or existing doors in notes so staff can confirm scope.
 - Convert handing as written: "R/H", "RH", "right hand inswing" → RH; the left equivalents → LH.
 - When handing is not written, read it from the plan symbol using the MMS convention: stand on the approach side (the hall or more public room; for exterior and garage doors, the outside or garage side) facing the door. Hinges on your left = LH, on your right = RH, whichever way the door swings.
 - Walls can be mixed (for example 2x6 at the front and rear entries, 2x4 elsewhere). For each door, look at the wall it sits in and put "2x4 wall" or "2x6 wall" in jamb_note when you can tell.
@@ -769,7 +779,7 @@ const AI_SCHEMA={type:'object',additionalProperties:false,required:['project_typ
   doors:{type:'array',items:{type:'object',additionalProperties:false,
     required:['mark','qty','width_in','height_in','kind','location','hand','style','jamb_note','fire_rated','hardware_note','room','source','confidence'],properties:{
     mark:S_STR,qty:S_INT,width_in:S_INT,height_in:S_INT,
-    kind:{type:'string',enum:['swing','pair','pocket','bifold','cased']},location:{type:'string',enum:['interior','exterior']},
+    kind:{type:'string',enum:['swing','pair','pocket','bifold','bypass','cased']},location:{type:'string',enum:['interior','exterior']},
     hand:{type:'string',enum:['LH','RH','VERIFY','NA']},style:S_STR,jamb_note:S_STR,fire_rated:{type:'boolean'},hardware_note:S_STR,room:S_STR,source:S_STR,
     confidence:{type:'string',enum:['High','Medium','Low']}}}},
   windows:{type:'array',items:{type:'object',additionalProperties:false,required:['mark','qty','width_in','height_in','type','room','source','confidence'],properties:{
@@ -825,16 +835,16 @@ function aiImport(o,cost,secs){
   if(L.exterior&&L.exterior!=='VERIFY')S.legend.ext=L.exterior;
   if(L.interior&&L.interior!=='VERIFY')S.legend.int=L.interior;
   if(o.project_type&&o.project_type!=='Unknown')S.ptype=o.project_type;
-  const split=m=>String(m||'').split(/\s*,\s*/).filter(Boolean);
+  const split=m=>String(m||'').split(/\s*,\s*/).filter(Boolean),used=new Set(),uniq=m=>{let u=m,i=2;while(used.has(u))u=`${m}-${i++}`;used.add(u);return u;};
   for(const r of o.doors||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length),ext=r.location==='exterior';
     const j=(r.jamb_note||'').toLowerCase(),wall=/6[\s-]*9\/16|2x6/.test(j)?'2x6':/4[\s-]*9\/16|2x4/.test(j)?'2x4':'auto';
     const hwT=(r.hardware_note||'').toLowerCase(),hw=/black|blk/.test(hwT)?'BLK':/bronze|orb|brass|chrome|polished/.test(hwT)?'VERIFY':'SN';
-    for(let i=0;i<n;i++)S.doors.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'AI'}-${i+1}`,x:null,y:null,
+    for(let i=0;i<n;i++)S.doors.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:uniq(marks[i]||marks[0]||'AI'),x:null,y:null,
       kind:r.kind,type:ext?'ext':'int',w:r.width_in,h:r.height_in,hand:r.kind==='swing'?(['LH','RH'].includes(r.hand)?r.hand:'VERIFY'):'',
       fire:!!r.fire_rated,style:mapStyle(r.style,ext),wall,hw,hwFn:'auto',room:r.room||'',flip:false,
       notes:[r.style,r.jamb_note,r.hardware_note].filter(Boolean).join(' · ')});}
   for(const r of o.windows||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length);
-    for(let i=0;i<n;i++)S.windows.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:marks[i]||`${marks[0]||'W'}-${i+1}`,x:null,y:null,w:r.width_in,h:r.height_in,sill:24,room:r.room||'',notes:r.type||''});}
+    for(let i=0;i<n;i++)S.windows.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:uniq(marks[i]||marks[0]||'W'),x:null,y:null,w:r.width_in,h:r.height_in,sill:24,room:r.room||'',notes:r.type||''});}
   commit();
   const nd=S.doors.filter(d=>d.ai).length,nw=S.windows.filter(w=>w.ai).length;
   $('#ai-cost').textContent=cost?`≈ $${cost.toFixed(2)} · ${Math.round(secs)}s`:'Imported from takeoff file';
