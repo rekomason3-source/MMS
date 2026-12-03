@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MMS Blueprint Reader &amp; Showroom</title>
+<style>
+:root{--bg:#f3f1ec;--panel:#fff;--ink:#1f2328;--mute:#6b6f76;--line:#dcd8cf;--accent:#1f5c4a;--warn:#8a4b0f;--warnbg:#fff5e6;--bad:#8a2a1e;--badbg:#fbe7e4;--ok:#1f5c4a;--okbg:#e6f3ec}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;background:#17332b;color:#fff}
+header b{font-size:16px;letter-spacing:.3px;white-space:nowrap}
+#steps{display:flex;gap:4px}
+#steps button{background:transparent;color:#cfe3dc;border:1px solid #3d6457;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;white-space:nowrap}
+#steps button.on{background:#fff;color:#17332b;border-color:#fff;font-weight:600}
+#status{margin-left:auto;font-size:12px;color:#cfe3dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{display:flex;height:calc(100% - 52px)}
+aside{width:380px;min-width:300px;overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:14px;transition:width .15s}
+aside.wide{width:min(760px,62vw)}
+aside h3{margin:16px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute)}
+section[data-panel]>h3:first-child{margin-top:0}
+section[data-panel]{display:none}
+section[data-panel].on{display:block}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px}
+label{font-size:12px;color:var(--mute);display:flex;flex-direction:column;gap:2px}
+label.ck{flex-direction:row;align-items:center;gap:4px;color:var(--ink)}
+input,select,textarea{font:inherit;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}
+input[type=number]{width:70px}
+button.b{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:var(--ink)}
+button.b:hover{border-color:var(--accent)}
+button.p{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tools button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.note{font-size:12px;color:var(--mute);background:#f7f5f0;border:1px solid var(--line);border-radius:6px;padding:8px;margin:6px 0}
+.warn{color:var(--warn);background:var(--warnbg);border-color:#f0d3a8}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px}
+th,td{text-align:left;padding:4px 5px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
+.v{color:var(--bad);font-weight:700}
+.pill{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;font-weight:600}
+.Clean{background:var(--okbg);color:var(--ok)}.Review{background:var(--warnbg);color:var(--warn)}.Verify{background:var(--badbg);color:var(--bad)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin-bottom:8px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:8px}
+.kpi b{display:block;font-size:20px}
+.kpi span{font-size:11px;color:var(--mute)}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw.on{box-shadow:0 0 0 2px var(--accent)}
+#stage{flex:1;position:relative;overflow:hidden;background:#e7e4dc}
+#plan{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#three{position:absolute;inset:0}
+#three canvas{display:block}
+#hint{position:absolute;left:12px;bottom:12px;background:rgba(23,51,43,.9);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:none;max-width:70%}
+#viewbtns{position:absolute;right:12px;top:12px;display:flex;gap:6px}
+#editor:empty{display:none}
+[hidden]{display:none!important}
+#print{display:none}
+@media print{
+ header,main{display:none!important}
+ #print{display:block;padding:24px;color:#000;font-size:12px}
+ #print img{max-width:100%;border:1px solid #ccc}
+}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <b>MMS Blueprint Reader</b>
+  <nav id="steps">
+    <button data-step="plan" class="on">1 · Plan</button>
+    <button data-step="takeoff">2 · Takeoff &amp; Export</button>
+    <button data-step="design">3 · 3D &amp; Quote</button>
+  </nav>
+  <span id="status"></span>
+</header>
+<main>
+<aside id="aside">
+  <!-- STEP 1: PLAN -->
+  <section data-panel="plan" class="on">
+    <h3>Load plan</h3>
+    <div class="row"><input type="file" id="file" accept=".pdf,image/*"></div>
+    <div class="row">
+      <label>PDF page <input type="number" id="page" value="1" min="1"></label>
+      <button class="b" id="demo">Load demo plan</button>
+    </div>
+    <h3>Wall legend (from plan)</h3>
+    <div class="row">
+      <label>Exterior walls <select id="lg-ext"><option>VERIFY</option><option>2x4</option><option>2x6</option></select></label>
+      <label>Interior walls <select id="lg-int"><option>VERIFY</option><option>2x4</option><option>2x6</option></select></label>
+    </div>
+    <div class="note">Read the wall-type legend on the plan. Jambs follow the walls: <b>2x4 → 4-9/16</b>, <b>2x6 → 6-9/16</b>. If the legend doesn't say, leave it as VERIFY. You can override the wall type on a single door.</div>
+    <h3>Tools</h3>
+    <div class="row tools" id="tools">
+      <button class="b on" data-tool="select">Select / Pan</button>
+      <button class="b" data-tool="scale">Set Scale</button>
+      <button class="b" data-tool="room">Room</button>
+      <button class="b" data-tool="door">Door</button>
+      <button class="b" data-tool="window">Window</button>
+    </div>
+    <div id="scaleinfo" class="note"></div>
+    <div id="opts-door">
+      <h3>New door</h3>
+      <div class="row">
+        <label>Kind <select id="d-kind"><option value="swing">Swing</option><option value="pair">Pair</option><option value="pocket">Pocket</option><option value="bifold">Bifold</option><option value="cased">Cased Opening</option></select></label>
+        <label>Int / Ext <select id="d-type"><option value="int">Interior</option><option value="ext">Exterior</option></select></label>
+        <label>Hand <select id="d-hand"><option>VERIFY</option><option>LH</option><option>RH</option></select></label>
+      </div>
+      <div class="row">
+        <label>Width (in) <select id="d-w"><option>18</option><option>24</option><option>28</option><option selected>30</option><option>32</option><option>36</option><option>48</option><option>60</option><option>72</option></select></label>
+        <label>Height <select id="d-h"><option value="80">6/8 (80″)</option><option value="96">8/0 (96″)</option></select></label>
+        <label class="ck"><input type="checkbox" id="d-fire">Fire rated</label>
+      </div>
+    </div>
+    <div id="opts-window">
+      <h3>New window</h3>
+      <div class="row">
+        <label>Size <select id="w-size">
+          <option value="32x72">2/8 × 6/0</option><option value="32x60">2/8 × 5/0</option><option value="32x36">2/8 × 3/0</option>
+          <option value="36x48">3/0 × 4/0</option><option value="48x12">4/0 × 1/0 fixed</option><option value="48x48">4/0 × 4/0 fixed</option><option value="custom">Custom…</option></select></label>
+        <label>W (in) <input type="number" id="w-w" value="32"></label>
+        <label>H (in) <input type="number" id="w-h" value="72"></label>
+        <label>Sill (in) <input type="number" id="w-s" value="18"></label>
+      </div>
+    </div>
+    <h3>Selected</h3>
+    <div id="editor"></div>
+    <div id="noedit" class="note">Use <b>Select</b> and click a room, door or window to edit it. <b>Delete</b> removes it, <b>Ctrl+Z</b> undoes.</div>
+    <h3>Project</h3>
+    <div class="row">
+      <label style="flex:1">Job / customer <input id="job" placeholder="e.g. Smith – 123 Oak St"></label>
+    </div>
+    <div class="row">
+      <button class="b" id="save">Save project</button>
+      <label class="b" style="flex-direction:row;cursor:pointer;color:var(--ink)">Open project<input type="file" id="open" accept=".json" hidden></label>
+      <button class="b" id="clear">New</button>
+    </div>
+  </section>
+
+  <!-- STEP 2: TAKEOFF -->
+  <section data-panel="takeoff">
+    <h3>Settings</h3>
+    <div class="row">
+      <label>Project type <select id="ptype"><option>Single-family</option><option>Remodel</option><option>Townhome</option><option>Multifamily</option><option>Commercial</option></select></label>
+      <label>Units of this plan <input type="number" id="units" min="1" value="1"></label>
+      <label>Waste % <input type="number" id="waste" min="0" max="50"></label>
+    </div>
+    <div class="row">
+      <button class="b p" id="xlsx">Export Excel package</button>
+      <button class="b" id="printsum">Customer summary (PDF)</button>
+    </div>
+    <div id="takeoff"></div>
+  </section>
+
+  <!-- STEP 3: DESIGN & QUOTE -->
+  <section data-panel="design">
+    <h3>Main room (3D)</h3>
+    <div class="row">
+      <select id="mainroom" style="flex:1"></select>
+      <label>Ceiling (ft) <input type="number" id="ceil" step="0.5" value="8"></label>
+    </div>
+    <h3>Interior doors (default line)</h3>
+    <div class="row"><select id="s-intStyle" style="flex:1"></select></div>
+    <div class="swatches" id="sw-intColor"></div>
+    <h3>Exterior doors (default line)</h3>
+    <div class="row"><select id="s-extStyle" style="flex:1"></select></div>
+    <div class="swatches" id="sw-extColor"></div>
+    <h3>Windows</h3>
+    <div class="row"><label style="flex:1">Grids (2/8 × 6/0 only) <select id="s-grid"><option value="none">No grids</option><option value="2over2">GBD 2 over 2</option><option value="4over4">GBD 4 over 4</option></select></label></div>
+    <h3>Trim</h3>
+    <div class="row"><label style="flex:1">Casing <select id="s-casing"></select></label></div>
+    <div class="row"><label style="flex:1">Base <select id="s-base"></select></label></div>
+    <div class="swatches" id="sw-trim"></div>
+    <h3>Quote (Advantage pricing)</h3>
+    <div id="quote"></div>
+    <div class="row"><button class="b p" id="printq">Print / PDF quote</button></div>
+  </section>
+</aside>
+<div id="stage">
+  <canvas id="plan"></canvas>
+  <div id="three" hidden></div>
+  <div id="viewbtns" hidden>
+    <button class="b" id="v-doll">Dollhouse view</button>
+    <button class="b" id="v-in">Stand inside</button>
+  </div>
+  <div id="hint"></div>
+</div>
+</main>
+<div id="print"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* =====================================================================
+   MMS ADVANTAGE CATALOG — from "Advantage Sheets 2-06-26.xlsx"
+   Edit SKUs / prices here. Anything not matched becomes "MMS REVIEW".
+   ===================================================================== */
+const ADV = {
+  sheetDate: '2-06-26',
+  // 6/8 2-Panel Square Top, prehung 4-9/16, single bore, satin nickel hinge
+  int68: {price:119.95, desc:'2 Panel Square Top Prehung, 4-9/16 Jamb, Single Bore, SN Hinge',
+    sku:{18:{RH:'7200003',LH:'7200004'},24:{RH:'7200000',LH:'7200005'},28:{RH:'7200010',LH:'7200015'},30:{RH:'7200023',LH:'7200025'},32:{RH:'7200030',LH:'7200035'},36:{RH:'7200040',LH:'7200045'}}},
+  pair68: {desc:'2 Panel Square Top Double Prehung, 4-9/16 Jamb, No Bore, Ball Catch',
+    sku:{36:['7200100',239.95],48:['7200105',239.95],60:['7200110',249.95],72:['7200120',259.95]}},
+  // 8/0 Logan 1-3/8 hollow core
+  int80: {price:239.95, desc:'Logan 8/0 Hollow Core Prehung, 4-9/16 Jamb, Std Bore',
+    sku:{18:{RH:'7200303',LH:'7200304'},24:{RH:'7200300',LH:'7200305'},28:{RH:'7200310',LH:'7200315'},30:{RH:'7200320',LH:'7200325'},32:{RH:'7200330',LH:'7200335'},36:{RH:'7200340',LH:'7200345'}}},
+  pair80: {desc:'Logan 8/0 Double Prehung, 4-9/16 Jamb, R/C Installed',
+    sku:{36:['7200400',438.95],48:['7200405',458.95],60:['7200410',478.95],72:['7200420',488.95]}},
+  extLogan: {desc:'Logan 8/0 Ext 20-Min Smooth, 4-9/16 Primed WS Jamb, Inswing (closeout)',
+    sku:{36:{RH:['7200500',419.95],LH:['7200505',399.95]},32:{RH:['7200510',399.95],LH:['7200515',399.95]}}},
+  extVista: {desc:'Vistagrande 6-Lite 1-Panel Ext, 4-9/16 No-Rot Jamb, Inswing (closeout)',price:999.95,
+    sku:{36:{RH:'7200520',LH:'7200525'},32:{RH:'7200530',LH:'7200535'}}},
+  pocket: {68:{24:['8002068',105],28:['8002468',115],30:['8002668',124],32:['8002868',129],36:['8003068',138.50]},
+           80:{24:['8002080',149],28:['8002480',151.50],30:['8002680',161],32:['8002880',166],36:['8003080',219]}},
+  cased: {68:['4000008',39.95,'Economy Cased Opening Set 6/8 (fits up to 80×80)',80],80:['4000009',75.95,'Cased Opening 8/0 4-9/16 1x4 Set (fits up to 96×96)',96]},
+  casedAdd69: {68:['1500153',19.95],80:['1500154',39.95]},
+  windows: [
+    {w:32,h:72,sku:'5700101',price:259.95,name:'2/8 × 6/0',grid:{'2over2':['5700103',279.95],'4over4':['5700105',289.95]}},
+    {w:32,h:60,sku:'5700110',price:229.95,name:'2/8 × 5/0'},
+    {w:32,h:36,sku:'5700113',price:159.95,name:'2/8 × 3/0'},
+    {w:36,h:48,sku:'5700120',price:195.95,name:'3/0 × 4/0'},
+    {w:48,h:12,sku:'5700130',price:164.95,name:'4/0 × 1/0 Fixed',fixed:true},
+    {w:48,h:48,sku:'5700140',price:399.95,name:'4/0 × 4/0 Fixed Obscure Tempered',fixed:true}],
+  hw: {SN:{name:'Noe Valley Mushroom SN',passage:['5600250',16.19],privacy:['5600260',17.09],dummy:['5600270',7.19],entry:['SPECIAL ORDER',23.99]},
+       BLK:{name:'Noe Valley Mushroom BLK',passage:['5600200',19.79],privacy:['5600210',20.69],dummy:['5600220',8.99],entry:['SPECIAL ORDER',27.49]}},
+  casing: [
+    {id:'c-9e', name:'PFJ 9e Casing 3-1/4"', sku:'1000398', lf:0.69, len:17, widthIn:3.25, set68:['1003398',23.95,'PFJ 9e Casing Set 6/8 (5 pcs 7\'-3")'], set80:['1003399',27.95,'PFJ 9e Casing Set 8/0 (5 pcs 8\'-6")']},
+    {id:'c-1x4',name:'PFJ 1x4 Primed Board 3-1/2"', sku:'7500001', lf:0.64, len:17, widthIn:3.5}],
+  base: [
+    {id:'b-l163',name:'MDF L163e Base 5-1/4"',     sku:'2000164',lf:0.59,len:16,heightIn:5.25},
+    {id:'b-623', name:'MDF 623 Colonial 3-1/4"',   sku:'2300144',lf:0.39,len:16,heightIn:3.25},
+    {id:'b-mag5',name:'MDF Magnolia Base 5-1/4"',  sku:'4800284',lf:0.59,len:16,heightIn:5.25},
+    {id:'b-mag7',name:'MDF Magnolia Base 7-1/4"',  sku:'4800285',lf:0.99,len:16,heightIn:7.25},
+    {id:'b-l63', name:'PFJ L63e Base 5-1/4"',      sku:'2300125',lf:0.94,len:16,heightIn:5.25},
+    {id:'b-554', name:'PFJ 554 Magnolia Base 5-1/4"',sku:'2000554',lf:0.94,len:16,heightIn:5.25}],
+  intStyles:[['adv2p','Advantage 2-Panel (Square Top 6/8 · Logan 8/0)'],['other','Other style — MMS REVIEW']],
+  extStyles:[['logan','Advantage Logan 8/0 Ext Smooth (closeout)'],['vista','Advantage Vistagrande 6-Lite (closeout)'],['other','Other style — MMS REVIEW']],
+  doorColors:[['Primed White','#f4f2ec'],['Black','#22252a'],['Navy','#26364f'],['Barn Red','#7c2a26'],['Sage','#7d8b6f'],['Oak Stain','#9a6a3a']],
+  trimColors:[['Primed White','#f7f6f1'],['Cream','#ece3cc'],['Black','#2a2a2a'],['Oak Stain','#9a6a3a']]
+};
+const STYLE_NAMES={adv2p:'Advantage 2-Panel',logan:'Logan Ext Smooth',vista:'Vistagrande 6-Lite',other:'Other / VERIFY'};
+
+/* ============ STATE ============ */
+const KEY='mms-blueprint-v1';
+const fresh=()=>({pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,ceil:8,waste:10,units:1,ptype:'Single-family',job:'',
+  legend:{ext:'VERIFY',int:'VERIFY'},nextId:1,dn:1,wn:1,
+  sel:{intStyle:'adv2p',extStyle:'logan',intColor:'#f4f2ec',extColor:'#26364f',grid:'none',casing:'c-9e',base:'b-l163',trim:'#f7f6f1'}});
+let S; try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){} if(!S||!S.legend) S=fresh();
+let bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const snap=()=>{history.push(JSON.stringify(S)); if(history.length>80) history.shift();};
+const commit=()=>{save(); draw(); refresh();};
+const money=n=>'$'+n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const f1=n=>(Math.round(n*10)/10).toLocaleString();
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const vv=s=>String(s).includes('VERIFY')?`<span class="v">${esc(s)}</span>`:esc(s);
+const casingP=()=>ADV.casing.find(c=>c.id===S.sel.casing)||ADV.casing[0];
+const baseP=()=>ADV.base.find(c=>c.id===S.sel.base)||ADV.base[0];
+
+/* ============ GEOMETRY ============ */
+const k=()=>S.pxPerFt||20;
+const edges=r=>r.pts.map((p,i)=>[p,r.pts[(i+1)%r.pts.length]]);
+function proj(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=Math.hypot(dx,dy)||1e-9;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(L*L);t=Math.max(0,Math.min(1,t));
+  const x=a[0]+t*dx,y=a[1]+t*dy;return{t,d:Math.hypot(p[0]-x,p[1]-y),x,y,L,ux:dx/L,uy:dy/L};}
+function nearestEdge(p,rooms=S.rooms){let best=null;for(const r of rooms)for(const [a,b] of edges(r)){const q=proj(p,a,b);if(!best||q.d<best.d)best={...q,room:r,a,b};}return best;}
+const area=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2;
+const perim=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+Math.hypot(q[0]-p[0],q[1]-p[1]);},0);
+function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
+const onRoom=(r,item)=>edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
+const roomsOf=item=>S.rooms.filter(r=>onRoom(r,item));
+
+/* ============ MMS NORMALIZATION & RULES ============ */
+const fi=n=>`${Math.floor(n/12)}${n%12}`;                          // 36 -> "30", 80 -> "68"
+const sizeCode=d=>fi(d.w)+fi(d.h)+(d.kind==='pair'?' PR':'');
+const KIND_HAND={pair:'Pair',pocket:'Pocket',bifold:'Bifold',cased:'Cased Opening'};
+function resolve(d){
+  const kind=d.kind||'swing', type=d.type, ext=type==='ext';
+  const wall=(d.wall&&d.wall!=='auto')?d.wall:S.legend[ext?'ext':'int'];
+  const jamb=wall==='2x4'?'4-9/16':wall==='2x6'?'6-9/16':'VERIFY';
+  const hand=kind==='swing'?(d.hand||'VERIFY'):KIND_HAND[kind];
+  const style=kind==='cased'?'cased':((d.style&&d.style!=='auto')?d.style:(ext?S.sel.extStyle:S.sel.intStyle));
+  const hw=kind==='cased'?'—':(d.hw||'SN');
+  const rooms=roomsOf(d).map(r=>r.name);
+  let hwFn=null;
+  if(kind==='swing') hwFn=ext?'entry':(d.hwFn&&d.hwFn!=='auto'?d.hwFn:(rooms.some(n=>/bath|powder/i.test(n))?'privacy':'passage'));
+  if(kind==='pair'&&!ext) hwFn='dummy';
+  const H=d.h<=80?68:d.h<=96?80:null, code=sizeCode(d), issues=[];
+  const add=(t,p,a)=>issues.push({type:t,problem:p,action:a});
+  let sku=null,price=null,desc=null;
+  // --- SKU match (V4 light) ---
+  if(jamb==='4-9/16'||kind==='cased'){
+    if(kind==='swing'&&!ext&&style==='adv2p'&&H&&hand!=='VERIFY'){const t=ADV['int'+H].sku[d.w];if(t){sku=t[hand];price=ADV['int'+H].price;desc=ADV['int'+H].desc;}}
+    if(kind==='pair'&&!ext&&style==='adv2p'&&H){const t=ADV['pair'+H].sku[d.w];if(t){[sku,price]=t;desc=ADV['pair'+H].desc;}}
+    if(kind==='swing'&&ext&&H===80&&hand!=='VERIFY'){
+      if(style==='logan'){const t=ADV.extLogan.sku[d.w];if(t){[sku,price]=t[hand];desc=ADV.extLogan.desc;}}
+      if(style==='vista'){const t=ADV.extVista.sku[d.w];if(t){sku=t[hand];price=ADV.extVista.price;desc=ADV.extVista.desc;}}}
+    if(kind==='pocket'&&H&&ADV.pocket[H][d.w]){[sku,price]=ADV.pocket[H][d.w];desc=`Pocket Door Frame ${Math.floor(d.w/12)}/${d.w%12} X ${Math.floor(d.h/12)}/${d.h%12} (slab separate)`;}
+    if(kind==='cased'&&H){const c=ADV.cased[H];if(d.w<=c[3]){[sku,price,desc]=c;}}
+  }
+  // --- flags ---
+  if(kind==='swing'&&hand==='VERIFY')add('Missing Swing','Handing not clear on plan/schedule.','VERIFY SWING');
+  if(jamb==='VERIFY')add('Missing Jamb',`${ext?'Exterior':'Interior'} wall type not set from plan legend.`,'Check legend: 2x4 → 4-9/16, 2x6 → 6-9/16');
+  if(hw==='VERIFY')add('Hardware Finish','Finish not listed.','Confirm Satin Nickel, Black, ORB, etc.');
+  if(d.fire)add('Fire Rating',ext?'Fire-rated exterior opening.':'Fire-rated opening (garage-to-house?).','Confirm fire rating, closer and threshold');
+  if(jamb==='6-9/16'&&style!=='other')add('Value Eng.','2x6 wall needs 6-9/16 jamb; Advantage prehungs stock 4-9/16.',kind==='cased'?'Add 6-9/16 jamb upcharge':'Special order 6-9/16 or extension jamb');
+  if(!H)add('Odd Size',`Height ${d.h}″ is not 6/8 or 8/0.`,'Review — likely special order');
+  else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
+  if(style==='other')add('Spec Needed','Door style not on Advantage program.','Get exact spec / special order quote');
+  if(kind==='bifold')add('Bifold','Bifold not on Advantage program.','Quote separately');
+  if(kind==='cased'&&jamb==='6-9/16'&&H){price=(price||0)+ADV.casedAdd69[H][1];desc+=' + 6-9/16 jamb add';}
+  const low=issues.some(i=>/Missing Swing|Missing Jamb/.test(i.type));
+  const conf=low?'Low':issues.length?'Medium':'High', status=low?'Verify':issues.length?'Review':'Clean';
+  const sides=kind==='cased'?0:ext?1:2;
+  return{d,mark:d.mark,kind,type,ext,code,hand,style,styleName:kind==='cased'?'Cased Opening':(STYLE_NAMES[style]||style),jamb,wall,hw,hwFn,fire:!!d.fire,rooms,issues,sku,price,desc,conf,status,sides,H};
+}
+const RANK={High:0,Medium:1,Low:2},SRANK={Clean:0,Review:1,Verify:2};
+function doorGroups(){const m=new Map();
+  for(const r of S.doors.map(resolve)){
+    const key=[r.code,r.hand,r.style,r.jamb,r.hw,r.type,r.kind,r.fire,r.sku].join('|');
+    if(!m.has(key))m.set(key,{...r,qty:0,marks:[],notes:new Set()});
+    const g=m.get(key);g.qty++;g.marks.push(r.mark);
+    if(RANK[r.conf]>RANK[g.conf])g.conf=r.conf;if(SRANK[r.status]>SRANK[g.status])g.status=r.status;
+    if(r.d.notes)g.notes.add(r.d.notes);}
+  return[...m.values()].map(g=>({...g,noteText:[g.ext?'Exterior':'Interior',g.fire?'FIRE RATED':'',...g.issues.map(i=>i.type==='Value Eng.'?'VE: 6-9/16 jamb':''),...g.notes].filter(Boolean).join(' / ')}))
+    .sort((a,b)=>(a.ext===b.ext?0:a.ext?1:-1)||a.code.localeCompare(b.code));}
+function matchWindow(w){return ADV.windows.find(x=>Math.abs(x.w-w.w)<=1&&Math.abs(x.h-w.h)<=1);}
+
+/* ============ TAKEOFF / SPRUCE PREP ============ */
+function takeoff(){
+  const wf=1+S.waste/100,U=Math.max(1,S.units|0),cas=casingP(),bas=baseP();
+  const doors=S.doors.map(resolve);
+  const lines=new Map();const add=(code,desc,qty,um,price,notes='')=>{const key=code+'|'+desc;if(!lines.has(key))lines.set(key,{code,desc,qty:0,um,price,notes});lines.get(key).qty+=qty;};
+  for(const g of doorGroups()){
+    const hwName=g.hw==='SN'?'Satin Nickel':g.hw==='BLK'?'Black':g.hw==='VERIFY'?'HW TBD':'';
+    if(g.sku)add(g.sku,`${g.code} ${g.kind==='swing'?g.hand+' ':''}${g.desc}`,g.qty*U,'EA',g.price,`Marks ${g.marks.join(',')}`);
+    else add('MMS REVIEW',`${g.code} ${g.hand} ${g.styleName} ${g.ext?'Exterior':'Interior'}, ${g.jamb==='VERIFY'?'Jamb TBD':g.jamb+' Jamb'}${hwName?', '+hwName:''}`,g.qty*U,'EA',null,g.status==='Clean'?'':'Needs review before quote');
+    if(g.kind==='pocket')add('MMS REVIEW',`${g.code} Pocket door slab, ${g.styleName}`,g.qty*U,'EA',null,'Slab not on pocket frame line');
+  }
+  // hardware
+  for(const r of doors){if(!r.hwFn)continue;const n=r.kind==='pair'?2:1;
+    if(r.hw==='SN'||r.hw==='BLK'){const h=ADV.hw[r.hw],[c,p]=h[r.hwFn];add(c,`${h.name} ${r.hwFn[0].toUpperCase()+r.hwFn.slice(1)}`,n*U,'EA',p,r.hwFn==='entry'?'Special order — lead time TBD':'');}
+    else add('MMS REVIEW',`Lever ${r.hwFn}, finish TBD`,n*U,'EA',null,'Confirm finish');}
+  // casing
+  let casLF=0;const sets={68:0,80:0};
+  for(const r of doors){if(!r.sides)continue;if(cas.set68&&r.H&&r.d.w<=36)sets[r.H]+=r.sides;else casLF+=r.sides*(2*r.d.h/12+r.d.w/12+0.5);}
+  for(const w of S.windows)casLF+=2*w.h/12+2*w.w/12+0.67;
+  for(const H of[68,80])if(sets[H]){const s=cas['set'+H];add(s[0],s[2],sets[H]*U,'SET',s[1],'One set per door side');}
+  const casSticks=Math.ceil(casLF*wf/cas.len);if(casSticks)add(cas.sku,`${cas.name} - ${cas.len}'`,casSticks*cas.len*U,'LF',cas.lf,`${casSticks*U} pcs @ ${cas.len}' (windows + wide openings)`);
+  // base
+  const rooms=S.rooms.map(r=>{const per=perim(r.pts)/k(),ded=S.doors.filter(d=>onRoom(r,d)).reduce((a,d)=>a+d.w/12,0);return{name:r.name,area:Math.abs(area(r.pts))/k()**2,per,ded,base:Math.max(0,per-ded)};});
+  const baseLF=rooms.reduce((a,r)=>a+r.base,0),baseSticks=Math.ceil(baseLF*wf/bas.len);
+  if(baseSticks)add(bas.sku,`${bas.name} - ${bas.len}'`,baseSticks*bas.len*U,'LF',bas.lf,`${baseSticks*U} pcs @ ${bas.len}'`);
+  // windows
+  const wins=S.windows.map(w=>{const m=matchWindow(w);let sku=m?.sku,price=m?.price,name=m?.name;
+    if(m?.grid&&S.sel.grid!=='none'){[sku,price]=m.grid[S.sel.grid];name+=S.sel.grid==='2over2'?' GBD 2/2':' GBD 4/4';}
+    return{...w,rooms:roomsOf(w).map(r=>r.name),m,sku,price,name:name||`${fi(w.w)} × ${fi(w.h)} (${w.w}×${w.h})`};});
+  for(const w of wins){if(w.sku)add(w.sku,`Window ${w.name}`,U,'EA',w.price);else add('MMS REVIEW',`Window ${w.name} — non-stock size`,U,'EA',null,'Special order / suggest stock size');}
+  const verify=[];
+  for(const r of doors)for(const i of r.issues)verify.push({type:i.type,mark:r.mark,problem:i.problem,action:i.action});
+  for(const w of wins)if(!w.m)verify.push({type:'Non-Stock',mark:w.mark,problem:`Window ${w.w}×${w.h} not on Advantage program.`,action:'Suggest stock size or special order'});
+  if(S.legend.ext==='VERIFY'||S.legend.int==='VERIFY')verify.unshift({type:'Wall Legend',mark:'All',problem:'Wall-type legend not confirmed.',action:'Read plan legend for 2x4 / 2x6 walls'});
+  const L=[...lines.values()];
+  return{doors,wins,rooms,verify,lines:L,casLF,baseLF,wf,U,cas,bas,
+    total:L.reduce((a,l)=>a+(l.price!=null?l.price*l.qty:0),0),unpriced:L.filter(l=>l.price==null).length,
+    ext:doors.filter(d=>d.ext).length,int:doors.filter(d=>!d.ext).length};}
+
+function renderTakeoff(){const T=takeoff(),G=doorGroups();let h='';
+  if(!S.pxPerFt)h+='<div class="note warn">Scale not set. LF values assume 20 px/ft. Use <b>Set Scale</b> on the plan first.</div>';
+  if(T.U>1)h+=`<div class="note">Multifamily multiplier: all quantities × <b>${T.U}</b> units.</div>`;
+  h+=`<div class="kpis"><div class="kpi"><b>${T.int*T.U}</b><span>Interior openings</span></div><div class="kpi"><b>${T.ext*T.U}</b><span>Exterior openings</span></div>
+   <div class="kpi"><b>${T.wins.length*T.U}</b><span>Windows</span></div><div class="kpi"><b style="color:${T.verify.length?'var(--bad)':'var(--ok)'}">${T.verify.length}</b><span>Verify items</span></div></div>`;
+  h+=`<h3>01 · Door takeoff (grouped)</h3><table><tr><th class="n">Qty</th><th>Size</th><th>Swing</th><th>Style</th><th>Jamb</th><th>HW</th><th>Notes</th><th>Marks</th><th>Conf.</th><th>Status</th></tr>`+
+    G.map(g=>`<tr><td class="n">${g.qty*T.U}</td><td><b>${esc(g.code)}</b></td><td>${vv(g.hand)}</td><td>${esc(g.styleName)}</td><td>${vv(g.jamb)}</td><td>${vv(g.hw==='SN'?'Satin Nickel':g.hw==='BLK'?'Black':g.hw)}</td><td>${esc(g.noteText)}</td><td>${esc(g.marks.join(','))}</td><td>${g.conf}</td><td><span class="pill ${g.status}">${g.status}</span></td></tr>`).join('')+'</table>';
+  h+=`<h3>03 · Verify list</h3>`+(T.verify.length?`<table><tr><th>Issue</th><th>Mark</th><th>Problem</th><th>Action</th></tr>`+T.verify.map(v=>`<tr><td><b>${esc(v.type)}</b></td><td>${esc(v.mark)}</td><td>${esc(v.problem)}</td><td>${esc(v.action)}</td></tr>`).join('')+'</table>':'<div class="note">No open items.</div>');
+  h+=`<h3>02 · Spruce prep</h3><table><tr><th>Item / Code</th><th>Description</th><th class="n">Qty</th><th>U/M</th><th class="n">Price</th><th>Notes</th></tr>`+
+    T.lines.map(l=>`<tr><td>${l.code==='MMS REVIEW'?'<span class="v">MMS REVIEW</span>':esc(l.code)}</td><td>${esc(l.desc)}</td><td class="n">${l.qty}</td><td>${l.um}</td><td class="n">${l.price!=null?money(l.price):'—'}</td><td>${esc(l.notes)}</td></tr>`).join('')+'</table>';
+  h+=`<h3>04 · Windows</h3><table><tr><th>Mark</th><th>Size</th><th>Sill</th><th>Room</th><th>Advantage</th></tr>`+
+    T.wins.map(w=>`<tr><td>${esc(w.mark)}</td><td>${esc(w.name)}</td><td>${w.sill}″</td><td>${esc(w.rooms.join(' / ')||'—')}</td><td>${w.sku?esc(w.sku):'<span class="v">MMS REVIEW</span>'}</td></tr>`).join('')+'</table>';
+  h+=`<h3>Base by room</h3><table><tr><th>Room</th><th class="n">SF</th><th class="n">Perim</th><th class="n">− Openings</th><th class="n">Base LF</th></tr>`+
+    T.rooms.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${f1(r.area)}</td><td class="n">${f1(r.per)}</td><td class="n">${f1(r.ded)}</td><td class="n">${f1(r.base)}</td></tr>`).join('')+
+    `<tr class="tot"><td>Total</td><td class="n">${f1(T.rooms.reduce((a,r)=>a+r.area,0))}</td><td></td><td></td><td class="n">${f1(T.baseLF)}</td></tr></table>`;
+  h+=`<div class="note">Rules: interior opening = 2 casing sides, exterior = 1. Advantage 9e casing goes as sets for doors up to 3/0. Windows and wide openings are figured in LF. Base = room perimeter − openings. ${S.waste}% waste is added before rounding up to full lengths. Pricing comes from Advantage Sheets ${ADV.sheetDate} only. Nothing gets a price unless it matches that sheet.</div>`;
+  $('#takeoff').innerHTML=h;}
+
+/* ============ EXPORTS ============ */
+$('#xlsx').onclick=()=>{const T=takeoff(),G=doorGroups(),U=T.U,job=S.job||'MMS Job';
+  const s1=[['MMS Door Takeoff',job,new Date().toLocaleDateString()],[],['Qty','Size','Swing','Style','Jamb','HW Color','Notes','Source Mark(s)','Confidence','Review Status','Advantage MMS #']];
+  G.forEach(g=>s1.push([g.qty*U,g.code,g.hand,g.styleName,g.jamb,g.hw==='SN'?'Satin Nickel':g.hw==='BLK'?'Black':g.hw,g.noteText,g.marks.join(','),g.conf,g.status,g.sku||'']));
+  const s2=[['Item / Unit Code','Description','Qty','U/M','Unit Price','Ext Price','Notes']];
+  T.lines.forEach(l=>s2.push([l.code,l.desc,l.qty,l.um,l.price??'',l.price!=null?+(l.price*l.qty).toFixed(2):'',l.notes]));
+  s2.push([],['','Priced subtotal (Advantage '+ADV.sheetDate+')','','','',+T.total.toFixed(2),T.unpriced?`${T.unpriced} line(s) need MMS pricing`:'']);
+  const s3=[['Issue Type','Plan Mark','Problem','Action']];T.verify.forEach(v=>s3.push([v.type,v.mark,v.problem,v.action]));
+  const s4=[['Mark','Size','W (in)','H (in)','Sill (in)','Room(s)','Advantage MMS #'],...T.wins.map(w=>[w.mark,w.name,w.w,w.h,w.sill,w.rooms.join('/'),w.sku||'MMS REVIEW']),[],
+    ['Room','SF','Perimeter LF','Opening deduct LF','Base LF'],...T.rooms.map(r=>[r.name,+r.area.toFixed(1),+r.per.toFixed(1),+r.ded.toFixed(1),+r.base.toFixed(1)]),[],
+    ['Casing',T.cas.name,'LF (non-set)',+T.casLF.toFixed(1)],['Base',T.bas.name,'LF',+T.baseLF.toFixed(1)],['Waste %',S.waste],['Units',U],['Wall legend','Ext '+S.legend.ext,'Int '+S.legend.int]];
+  const name=`${job.replace(/[^\w\- ]+/g,'').trim()||'MMS_Job'}_Takeoff.xlsx`;
+  if(window.XLSX){const wb=XLSX.utils.book_new();const sh=(rows,n,w)=>{const s=XLSX.utils.aoa_to_sheet(rows);s['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,s,n);};
+    sh(s1,'01_Door_Takeoff',[6,9,9,22,10,12,34,22,11,13,14]);sh(s2,'02_Spruce_Prep',[16,60,8,6,10,10,36]);sh(s3,'03_Verify_List',[16,10,52,44]);sh(s4,'04_Windows_Trim',[14,30,10,10,10,24,16]);
+    XLSX.writeFile(wb,name);status('Exported '+name);}
+  else{const csv=[...s1,[],...s2,[],...s3].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name.replace('.xlsx','.csv');a.click();}};
+
+function customerSummary(withImg){const T=takeoff(),mr=S.rooms.find(r=>r.id===S.mainRoom);
+  const img=withImg&&renderer?(renderer.render(scene,camera),renderer.domElement.toDataURL('image/jpeg',.9)):'';
+  const asks=[...new Set(T.verify.filter(v=>v.type!=='Value Eng.'&&v.type!=='Non-Stock').map(v=>v.action))];
+  const ve=T.verify.filter(v=>v.type==='Value Eng.'||v.type==='Non-Stock').length;
+  const priced=T.lines.filter(l=>l.price!=null);
+  $('#print').innerHTML=`<h2>Moulding &amp; Millwork Supply — Plan Review</h2><p>${esc(S.job||'')} · ${new Date().toLocaleDateString()}</p>
+   <p>MMS reviewed your plans and identified <b>${T.int*T.U}</b> interior openings, <b>${T.ext*T.U}</b> exterior openings and <b>${T.wins.length*T.U}</b> windows, plus casing and base for ${S.rooms.length} rooms${T.U>1?` across ${T.U} units`:''}.</p>
+   ${img?`<p><b>Preview — ${esc(mr?.name||'')}</b></p><img src="${img}">`:''}
+   ${asks.length?`<h3>Please confirm</h3><ul>${asks.map(a=>`<li>${esc(a)}</li>`).join('')}</ul>`:''}
+   ${ve?`<p>We found ${ve} item(s) where an in-stock MMS Advantage alternative may save time or cost. We'll review these with you.</p>`:''}
+   <h3>MMS Advantage items</h3><table><tr><th>MMS #</th><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Ext</th></tr>
+   ${priced.map(l=>`<tr><td>${esc(l.code)}</td><td>${esc(l.desc)}</td><td class="n">${l.qty} ${l.um}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.price*l.qty)}</td></tr>`).join('')}
+   <tr class="tot"><td></td><td>Advantage subtotal (before tax)</td><td></td><td></td><td class="n">${money(T.total)}</td></tr></table>
+   ${T.unpriced?`<p>${T.unpriced} item(s) will be priced after MMS review.</p>`:''}
+   <p style="font-size:10px;color:#555">Advantage Program: paid at time of purchase · no returns or exchanges · sizes and quantities are the purchaser's responsibility · subject to stock on hand · prices subject to change. Delivery $125 + $3/mile one way, driveway delivery. Moulding &amp; Millwork Supply · 5601 Caterpillar Point, Harahan LA 70123 · 504-208-9576</p>`;
+  window.print();}
+$('#printsum').onclick=()=>customerSummary(false);
+$('#printq').onclick=()=>customerSummary(true);
+
+/* ============ PLAN CANVAS ============ */
+const cv=$('#plan'),ctx=cv.getContext('2d');let view={s:1,ox:0,oy:0},dpr=1,mouse=[0,0];
+function resize(){dpr=window.devicePixelRatio||1;const r=cv.getBoundingClientRect();cv.width=r.width*dpr;cv.height=r.height*dpr;draw();resize3D();}
+function fit(){const r=cv.getBoundingClientRect();let w,h;
+  if(!bg&&S.rooms.length){const xs=S.rooms.flatMap(r=>r.pts.map(p=>p[0])),ys=S.rooms.flatMap(r=>r.pts.map(p=>p[1]));
+    const x0=Math.min(...xs)-50,y0=Math.min(...ys)-50;w=Math.max(...xs)+50-x0;h=Math.max(...ys)+50-y0;view.s=Math.min(r.width/w,r.height/h);view.ox=-x0*view.s+(r.width-w*view.s)/2;view.oy=-y0*view.s+(r.height-h*view.s)/2;return draw();}
+  if(bg){w=bg.width;h=bg.height}else{w=1000;h=700}
+  view.s=Math.min(r.width/w,r.height/h)*.95;view.ox=(r.width-w*view.s)/2;view.oy=(r.height-h*view.s)/2;draw();}
+const toW=(mx,my)=>[(mx-view.ox)/view.s,(my-view.oy)/view.s];
+function draw(){
+  if(!cv.width)return;const W=cv.width/dpr,H=cv.height/dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  ctx.save();ctx.translate(view.ox,view.oy);ctx.scale(view.s,view.s);const px=1/view.s;
+  if(bg)ctx.drawImage(bg,0,0);
+  else{ctx.fillStyle='#fbfaf7';ctx.fillRect(-2000,-2000,6000,6000);ctx.strokeStyle='#ece8df';ctx.lineWidth=px;const g=k();
+    for(let x=-2000;x<4000;x+=g){ctx.beginPath();ctx.moveTo(x,-2000);ctx.lineTo(x,4000);ctx.stroke();}
+    for(let y=-2000;y<4000;y+=g){ctx.beginPath();ctx.moveTo(-2000,y);ctx.lineTo(4000,y);ctx.stroke();}}
+  for(const r of S.rooms){ctx.beginPath();r.pts.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();
+    const main=r.id===S.mainRoom;ctx.fillStyle=main?'rgba(31,92,74,.18)':'rgba(31,92,74,.07)';ctx.fill();
+    ctx.strokeStyle=selected===r?'#e0a100':'#1f5c4a';ctx.lineWidth=(selected===r?4:2.5)*px;ctx.stroke();
+    const c=r.pts.reduce((a,p)=>[a[0]+p[0]/r.pts.length,a[1]+p[1]/r.pts.length],[0,0]);
+    ctx.fillStyle='#17332b';ctx.font=`600 ${13*px}px system-ui`;ctx.textAlign='center';ctx.fillText(r.name+(main?' ★':''),c[0],c[1]);
+    if(S.pxPerFt){ctx.font=`${11*px}px system-ui`;ctx.fillStyle='#6b6f76';ctx.fillText(f1(Math.abs(area(r.pts))/k()**2)+' sf',c[0],c[1]+15*px);}}
+  for(const d of S.doors)drawOpening(d,true,px);
+  for(const w of S.windows)drawOpening(w,false,px);
+  if(pending.length){ctx.strokeStyle=tool==='scale'?'#b5562b':'#1f5c4a';ctx.lineWidth=2*px;ctx.setLineDash([6*px,4*px]);ctx.beginPath();
+    pending.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.lineTo(...snapPt(toW(...mouse)));ctx.stroke();ctx.setLineDash([]);
+    for(const p of pending){ctx.fillStyle='#1f5c4a';ctx.beginPath();ctx.arc(p[0],p[1],4*px,0,7);ctx.fill();}}
+  ctx.restore();}
+function arcDoor(hx,hy,ux,uy,R,sgn,towardSign,px){const nx=-uy*sgn,ny=ux*sgn;
+  ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx+nx*R,hy+ny*R);ctx.stroke();
+  const a0=Math.atan2(ny,nx),a1=Math.atan2(uy*towardSign,ux*towardSign);let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+  ctx.setLineDash([4*px,3*px]);ctx.beginPath();ctx.arc(hx,hy,R,a0,a1,da<0);ctx.stroke();ctx.setLineDash([]);}
+function drawOpening(o,isDoor,px){
+  const ne=nearestEdge([o.x,o.y]);const ux=ne&&ne.d<k()?ne.ux:1,uy=ne&&ne.d<k()?ne.uy:0;
+  const half=o.w/12*k()/2,x0=o.x-ux*half,y0=o.y-uy*half,x1=o.x+ux*half,y1=o.y+uy*half;
+  const kind=o.kind||'swing',r=isDoor?resolve(o):null;
+  const col=isDoor?(r.status==='Verify'?'#c0392b':o.type==='ext'?'#b5562b':'#3a5fa8'):'#1d7f99';
+  ctx.lineCap='butt';ctx.strokeStyle='#fff';ctx.lineWidth=7*px;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();
+  ctx.strokeStyle=selected===o?'#e0a100':col;ctx.lineWidth=2*px;const sgn=o.flip?-1:1;
+  if(isDoor){
+    if(kind==='swing'){const lh=o.hand!=='RH';arcDoor(lh?x0:x1,lh?y0:y1,ux,uy,half*2,sgn,lh?1:-1,px);}
+    if(kind==='pair'){arcDoor(x0,y0,ux,uy,half,sgn,1,px);arcDoor(x1,y1,ux,uy,half,sgn,-1,px);}
+    if(kind==='pocket'){ctx.setLineDash([5*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x0-ux*half*2,y0-uy*half*2);ctx.stroke();ctx.setLineDash([]);}
+    if(kind==='bifold'){const nx=-uy*sgn*half*.35,ny=ux*sgn*half*.35;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(o.x-ux*half/2+nx,o.y-uy*half/2+ny);ctx.lineTo(o.x,o.y);ctx.lineTo(o.x+ux*half/2+nx,o.y+uy*half/2+ny);ctx.lineTo(x1,y1);ctx.stroke();}
+    ctx.lineWidth=(selected===o?6:4)*px;if(kind==='cased')ctx.setLineDash([3*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();ctx.setLineDash([]);
+  }else{ctx.lineWidth=(selected===o?3:1.6)*px;for(const off of[-2.5,2.5]){ctx.beginPath();ctx.moveTo(x0-uy*off*px,y0+ux*off*px);ctx.lineTo(x1-uy*off*px,y1+ux*off*px);ctx.stroke();}}
+  ctx.fillStyle=col;ctx.font=`600 ${10*px}px system-ui`;ctx.textAlign='center';
+  const lbl=isDoor?`${o.mark} ${r.code}${kind==='swing'?' '+(o.hand==='VERIFY'?'?':o.hand):''}${o.fire?' FR':''}`:`${o.mark} ${fi(o.w)}${fi(o.h)}`;
+  ctx.fillText(lbl,o.x-uy*16*px*-sgn,o.y+ux*16*px*-sgn+3*px);}
+function snapPt(p){const R=10/view.s;for(const r of S.rooms)for(const q of r.pts)if(Math.hypot(q[0]-p[0],q[1]-p[1])<R)return[...q];
+  if(tool==='room'&&pending.length){const l=pending[pending.length-1],dx=p[0]-l[0],dy=p[1]-l[1];
+    if(pending.length>2&&Math.hypot(pending[0][0]-p[0],pending[0][1]-p[1])<R)return[...pending[0]];
+    if(Math.abs(dy)<Math.abs(dx)*.15)return[p[0],l[1]];if(Math.abs(dx)<Math.abs(dy)*.15)return[l[0],p[1]];}
+  return p;}
+function hit(p){const R=12/view.s;
+  for(const o of[...S.doors,...S.windows])if(Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
+  for(const r of[...S.rooms].reverse())if(inPoly(p,r.pts))return r;return null;}
+
+let drag=null,spaceDown=false;
+cv.addEventListener('mousedown',e=>{const r=cv.getBoundingClientRect();const m=[e.clientX-r.left,e.clientY-r.top];
+  if(e.button!==0||spaceDown||tool==='select')drag={m,ox:view.ox,oy:view.oy,moved:false};});
+window.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse=[e.clientX-r.left,e.clientY-r.top];
+  if(drag){const dx=mouse[0]-drag.m[0],dy=mouse[1]-drag.m[1];if(Math.hypot(dx,dy)>3)drag.moved=true;view.ox=drag.ox+dx;view.oy=drag.oy+dy;}
+  if(drag||pending.length)draw();});
+window.addEventListener('mouseup',e=>{if(!drag)return;const d=drag;drag=null;if(!d.moved&&tool==='select'&&e.target===cv){selected=hit(toW(...mouse));showEditor();draw();}});
+cv.addEventListener('click',()=>{if(tool==='select'||spaceDown)return;const p=snapPt(toW(...mouse));
+  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFloat(prompt('Real distance between these two points, in FEET (e.g. 12.5):'));
+      if(ft>0){snap();S.pxPerFt=Math.hypot(pending[1][0]-pending[0][0],pending[1][1]-pending[0][1])/ft;}pending=[];commit();}draw();return;}
+  if(tool==='room'){if(pending.length>2&&p[0]===pending[0][0]&&p[1]===pending[0][1])return closeRoom();pending.push(p);draw();return;}
+  if(tool==='door'||tool==='window'){const ne=nearestEdge(p);let x=p[0],y=p[1];if(ne&&ne.d<2*k()){x=ne.x;y=ne.y;}snap();
+    if(tool==='door')S.doors.push({id:S.nextId++,mark:'D'+S.dn++,x,y,kind:$('#d-kind').value,type:$('#d-type').value,w:+$('#d-w').value,h:+$('#d-h').value,
+      hand:$('#d-hand').value,fire:$('#d-fire').checked,style:'auto',wall:'auto',hw:'SN',hwFn:'auto',notes:'',flip:false});
+    else S.windows.push({id:S.nextId++,mark:'W'+S.wn++,x,y,w:+$('#w-w').value,h:+$('#w-h').value,sill:+$('#w-s').value});
+    commit();}});
+cv.addEventListener('dblclick',()=>{if(tool==='room'&&pending.length>2){pending.pop();closeRoom();}});
+cv.addEventListener('wheel',e=>{e.preventDefault();const f=Math.exp(-e.deltaY*.0015),[wx,wy]=toW(...mouse);view.s*=f;view.ox=mouse[0]-wx*view.s;view.oy=mouse[1]-wy*view.s;draw();},{passive:false});
+function closeRoom(){if(pending.length<3){pending=[];return draw();}const name=prompt('Room name:',`Room ${S.rooms.length+1}`)||`Room ${S.rooms.length+1}`;
+  snap();const r={id:S.nextId++,name,pts:pending};S.rooms.push(r);if(!S.mainRoom)S.mainRoom=r.id;pending=[];commit();}
+window.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;
+  if(e.code==='Space'){spaceDown=true;e.preventDefault();}
+  if(e.key==='Escape'){pending=[];selected=null;showEditor();draw();}
+  if(e.key==='Enter'&&tool==='room')closeRoom();
+  if((e.key==='Delete'||e.key==='Backspace')&&selected)delSel();
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'&&history.length){S=JSON.parse(history.pop());selected=null;showEditor();commit();}});
+window.addEventListener('keyup',e=>{if(e.code==='Space')spaceDown=false;});
+function delSel(){snap();S.rooms=S.rooms.filter(x=>x!==selected);S.doors=S.doors.filter(x=>x!==selected);S.windows=S.windows.filter(x=>x!==selected);
+  if(!S.rooms.find(r=>r.id===S.mainRoom))S.mainRoom=S.rooms[0]?.id||null;selected=null;showEditor();commit();}
+
+/* ============ EDITOR ============ */
+const opt=(v,cur,label=v)=>`<option value="${v}"${String(v)===String(cur)?' selected':''}>${label}</option>`;
+function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;if(!o){el.innerHTML='';return;}
+  let h='';
+  if(o.pts)h=`<div class="row"><label style="flex:1">Room name <input data-k="name" value="${esc(o.name)}"></label></div>
+    <div class="row"><button class="b" data-act="main">${o.id===S.mainRoom?'★ Main room':'Make main room'}</button><button class="b" data-act="del">Delete</button></div>`;
+  else if('kind' in o){const r=resolve(o);
+    h=`<div class="row"><label>Mark <input data-k="mark" value="${esc(o.mark)}" style="width:70px"></label>
+      <label>Kind <select data-k="kind">${['swing','pair','pocket','bifold','cased'].map(v=>opt(v,o.kind)).join('')}</select></label>
+      <label>Int/Ext <select data-k="type">${opt('int',o.type,'Interior')}${opt('ext',o.type,'Exterior')}</select></label></div>
+     <div class="row"><label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
+      ${o.kind==='swing'?`<label>Hand <select data-k="hand">${['VERIFY','LH','RH'].map(v=>opt(v,o.hand)).join('')}</select></label>`:''}
+      <label class="ck"><input type="checkbox" data-k="fire"${o.fire?' checked':''}>Fire rated</label></div>
+     <div class="row"><label>Style <select data-k="style">${opt('auto',o.style,'Default line')}${[...ADV.intStyles,...ADV.extStyles].filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i).map(([v])=>opt(v,o.style,STYLE_NAMES[v])).join('')}</select></label>
+      <label>Wall <select data-k="wall">${opt('auto',o.wall,'From legend')}${['2x4','2x6','VERIFY'].map(v=>opt(v,o.wall)).join('')}</select></label></div>
+     <div class="row"><label>HW color <select data-k="hw">${opt('SN',o.hw,'Satin Nickel')}${opt('BLK',o.hw,'Black')}${opt('VERIFY',o.hw)}</select></label>
+      <label>HW function <select data-k="hwFn">${['auto','passage','privacy','dummy'].map(v=>opt(v,o.hwFn)).join('')}</select></label></div>
+     <div class="row"><label style="flex:1">Notes <input data-k="notes" value="${esc(o.notes)}"></label></div>
+     <div class="note">${esc(r.code)} · ${vv(r.hand)} · Jamb ${vv(r.jamb)} · ${r.sku?'MMS # '+esc(r.sku)+' '+money(r.price):'<span class="v">MMS REVIEW</span>'} · <span class="pill ${r.status}">${r.status}</span>
+       ${r.issues.length?'<br>'+r.issues.map(i=>'• '+esc(i.type)+': '+esc(i.action)).join('<br>'):''}</div>
+     <div class="row"><button class="b" data-act="flip">Flip swing side</button><button class="b" data-act="del">Delete</button></div>`;}
+  else h=`<div class="row"><label>Mark <input data-k="mark" value="${esc(o.mark)}" style="width:70px"></label><label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
+    <label>Sill (in) <input type="number" data-k="sill" value="${o.sill}"></label></div><div class="note">${matchWindow(o)?'Advantage '+esc(matchWindow(o).name)+' · MMS # '+matchWindow(o).sku:'<span class="v">Non-stock size, MMS REVIEW</span>'}</div><div class="row"><button class="b" data-act="del">Delete</button></div>`;
+  el.innerHTML=h;
+  el.querySelectorAll('[data-k]').forEach(i=>i.onchange=()=>{snap();o[i.dataset.k]=i.type==='checkbox'?i.checked:i.type==='number'?+i.value:i.value;commit();showEditor();});
+  el.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const a=b.dataset.act;if(a==='del')return delSel();snap();
+    if(a==='flip')o.flip=!o.flip;if(a==='main')S.mainRoom=o.id;commit();showEditor();});}
+
+/* ============ LOADING PLANS ============ */
+$('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;status('Loading plan…');
+  try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,+$('#page').value||1),doc.numPages);
+      const page=await doc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${doc.numPages} loaded. Set the scale next.`);}
+    else{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded. Set the scale next.');}
+    snap();Object.assign(S,{pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,dn:1,wn:1});selected=null;showEditor();commit();fit();setTool('scale');
+  }catch(err){status('Could not load file: '+err.message);}};
+$('#demo').onclick=()=>{snap();bg=null;const g=20,o=60,P=(x,y)=>[o+x*g,o+y*g],R=(name,x0,y0,x1,y1)=>({id:S.nextId++,name,pts:[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]});
+  Object.assign(S,{pxPerFt:g,rooms:[],doors:[],windows:[],dn:1,wn:1,ceil:9,job:'Demo – 40x28 Ranch',legend:{ext:'2x6',int:'2x4'}});
+  S.rooms.push(R('Living Room',0,0,22,16),R('Kitchen',22,0,40,14),R('Hall',22,14,40,18),R('Bedroom 1',0,16,14,28),R('Bath',14,16,22,28),R('Bedroom 2',22,18,40,28));
+  S.mainRoom=S.rooms[0].id;
+  const D=(x,y,kind,type,w,h,hand,extra={})=>{const[px,py]=P(x,y);S.doors.push({id:S.nextId++,mark:'D'+S.dn++,x:px,y:py,kind,type,w,h,hand,fire:false,style:'auto',wall:'auto',hw:'SN',hwFn:'auto',notes:'',flip:false,...extra});};
+  const Wn=(x,y,w,h,sill)=>{const[px,py]=P(x,y);S.windows.push({id:S.nextId++,mark:'W'+S.wn++,x:px,y:py,w,h,sill});};
+  D(11,0,'swing','ext',36,96,'LH');D(40,7,'swing','ext',36,80,'RH',{fire:true,notes:'Garage entry'});
+  D(7,16,'swing','int',30,80,'LH');D(28,18,'swing','int',30,80,'VERIFY');D(18,16,'pocket','int',28,80,'');
+  D(22,8,'cased','int',48,80,'');D(14,22,'pair','int',48,80,'');D(22,22,'swing','int',24,80,'RH',{notes:'Linen'});
+  Wn(4.5,0,32,72,18);Wn(17.5,0,32,72,18);Wn(0,8,36,48,30);Wn(31,0,36,48,36);Wn(0,22,32,60,24);Wn(7,28,32,60,24);Wn(18,28,32,36,48);Wn(31,28,32,60,24);Wn(40,23,30,50,24);
+  selected=null;showEditor();commit();fit();status('Demo loaded: 40′×28′ ranch · legend Ext 2x6 / Int 2x4');};
+$('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download=`${(S.job||'mms-project').replace(/[^\w\- ]+/g,'')}.json`;a.click();};
+$('#open').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{snap();const o=JSON.parse(await f.text());S={...fresh(),...o,sel:{...fresh().sel,...o.sel},legend:{...fresh().legend,...o.legend}};bg=null;commit();fit();}catch(err){status('Invalid project file');}};
+$('#clear').onclick=()=>{if(!confirm('Start a new project? (Unsaved work will be lost)'))return;snap();S=fresh();bg=null;selected=null;showEditor();commit();fit();};
+
+/* ============ TOOLS / STEPS ============ */
+const HINTS={select:'Click to select · drag to pan · scroll to zoom',scale:'Click two points of a known dimension, then enter the length in feet',
+  room:'Click the corners (they snap square). Click the first point, double-click or press Enter to close.',door:'Click on a wall to place a door. It snaps to the nearest wall.',window:'Click on a wall to place a window'};
+function setTool(t){tool=t;pending=[];$$('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
+  $('#opts-door').hidden=t!=='door';$('#opts-window').hidden=t!=='window';cv.style.cursor=t==='select'?'grab':'crosshair';hint();draw();}
+$$('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+function hint(){$('#hint').textContent=step==='design'?'Drag to orbit · scroll to zoom · right-drag to pan':HINTS[tool];}
+function status(t){$('#status').textContent=t;}
+$$('#steps button').forEach(b=>b.onclick=()=>setStep(b.dataset.step));
+function setStep(s){step=s;$$('#steps button').forEach(b=>b.classList.toggle('on',b.dataset.step===s));$$('section[data-panel]').forEach(p=>p.classList.toggle('on',p.dataset.panel===s));
+  $('#aside').classList.toggle('wide',s==='takeoff');
+  const is3=s==='design';$('#three').hidden=!is3;$('#viewbtns').hidden=!is3;cv.hidden=is3;
+  setTimeout(()=>{if(is3){init3D();build3D();camDoll();}else resize();},170);refresh();hint();}
+$('#w-size').onchange=e=>{if(e.target.value==='custom')return;const[w,h]=e.target.value.split('x');$('#w-w').value=w;$('#w-h').value=h;};
+
+/* ============ CONTROLS ============ */
+function swatches(id,colors,key){const el=$(id);el.innerHTML=colors.map(([n,c])=>`<div class="sw${S.sel[key]===c?' on':''}" title="${n}" style="background:${c}" data-c="${c}"></div>`).join('');
+  el.querySelectorAll('.sw').forEach(s=>s.onclick=()=>{S.sel[key]=s.dataset.c;save();swatches(id,colors,key);build3D();});}
+function selBind(id,opts,key){const el=$(id);el.innerHTML=opts.map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join('');el.value=S.sel[key];
+  el.onchange=()=>{S.sel[key]=el.value;save();build3D();refresh();};}
+function refresh(){
+  $('#scaleinfo').innerHTML=S.pxPerFt?`Scale set: <b>${f1(S.pxPerFt)} px/ft</b>`:'Scale is <b>not set</b>. Click <b>Set Scale</b> and measure a known dimension.';
+  $('#scaleinfo').classList.toggle('warn',!S.pxPerFt);
+  $('#waste').value=S.waste;$('#units').value=S.units;$('#ptype').value=S.ptype;$('#ceil').value=S.ceil;$('#job').value=S.job||'';
+  $('#lg-ext').value=S.legend.ext;$('#lg-int').value=S.legend.int;
+  ['intStyle','extStyle','grid','casing','base'].forEach(k=>{const el=$('#s-'+k);if(el)el.value=S.sel[k];});
+  $('#mainroom').innerHTML=S.rooms.length?S.rooms.map(r=>`<option value="${r.id}"${r.id===S.mainRoom?' selected':''}>${esc(r.name)}</option>`).join(''):'<option>— draw rooms on the plan first —</option>';
+  if(step==='takeoff')renderTakeoff();if(step==='design')renderQuote();}
+function renderQuote(){const T=takeoff();
+  $('#quote').innerHTML='<table><tr><th>MMS #</th><th>Item</th><th class="n">Qty</th><th class="n">Ext</th></tr>'+T.lines.map(l=>`<tr><td>${l.code==='MMS REVIEW'?'<span class="v">REVIEW</span>':esc(l.code)}</td><td>${esc(l.desc)}</td><td class="n">${l.qty} ${l.um}</td><td class="n">${l.price!=null?money(l.price*l.qty):'—'}</td></tr>`).join('')+
+  `<tr class="tot"><td></td><td>Advantage subtotal (before tax)</td><td></td><td class="n">${money(T.total)}</td></tr></table>`+
+  (T.unpriced?`<div class="note warn">${T.unpriced} line(s) need MMS pricing or review.</div>`:'')+`<div class="note">Prices from Advantage Sheets ${ADV.sheetDate}. Subject to stock on hand.</div>`;}
+$('#lg-ext').onchange=e=>{snap();S.legend.ext=e.target.value;commit();showEditor();};
+$('#lg-int').onchange=e=>{snap();S.legend.int=e.target.value;commit();showEditor();};
+$('#waste').onchange=e=>{S.waste=+e.target.value||0;commit();};
+$('#units').onchange=e=>{S.units=Math.max(1,+e.target.value|0);commit();};
+$('#ptype').onchange=e=>{S.ptype=e.target.value;commit();};
+$('#job').onchange=e=>{S.job=e.target.value;save();};
+$('#mainroom').onchange=e=>{S.mainRoom=+e.target.value;save();build3D();camDoll();};
+$('#ceil').onchange=e=>{S.ceil=+e.target.value||8;save();build3D();};
+selBind('#s-intStyle',ADV.intStyles,'intStyle');selBind('#s-extStyle',ADV.extStyles,'extStyle');
+selBind('#s-grid',[['none','No grids'],['2over2','GBD 2 over 2'],['4over4','GBD 4 over 4']],'grid');
+selBind('#s-casing',ADV.casing.map(c=>[c.id,`${c.name} · ${money(c.lf)}/LF${c.set68?' · door sets':''}`]),'casing');
+selBind('#s-base',ADV.base.map(c=>[c.id,`${c.name} · ${money(c.lf)}/LF`]),'base');
+swatches('#sw-extColor',ADV.doorColors,'extColor');swatches('#sw-intColor',ADV.doorColors,'intColor');swatches('#sw-trim',ADV.trimColors,'trim');
+
+/* ============ 3D ============ */
+let renderer,scene,camera,controls,group,ctr=new THREE.Vector3(),span=20;
+function init3D(){if(renderer)return resize3D();const el=$('#three');
+  renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(window.devicePixelRatio);renderer.outputColorSpace=THREE.SRGBColorSpace;
+  el.appendChild(renderer.domElement);scene=new THREE.Scene();scene.background=new THREE.Color('#dfe6ea');
+  camera=new THREE.PerspectiveCamera(50,1,.1,500);controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+  scene.add(new THREE.HemisphereLight('#ffffff','#b9a98f',1.6));const sun=new THREE.DirectionalLight('#fff3e0',1.4);sun.position.set(20,40,10);scene.add(sun);
+  resize3D();(function loop(){requestAnimationFrame(loop);if(!$('#three').hidden){controls.update();renderer.render(scene,camera);}})();}
+function resize3D(){if(!renderer)return;const r=$('#stage').getBoundingClientRect();if(!r.width)return;renderer.setSize(r.width,r.height);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
+const texCache={};
+function tex(key,w,h,fn){if(texCache[key])return texCache[key];const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return texCache[key]=t;}
+function shade(hex,a){const c=new THREE.Color(hex);c.offsetHSL(0,0,a);return'#'+c.getHexString();}
+function doorTex(style,color,tall){return tex(`d-${style}-${color}-${tall}`,256,tall?720:600,(g,W,H)=>{g.fillStyle=color;g.fillRect(0,0,W,H);
+  const panel=(x,y,w,h)=>{g.fillStyle=shade(color,-.06);g.fillRect(x,y,w,h);g.strokeStyle=shade(color,-.18);g.lineWidth=4;g.strokeRect(x+3,y+3,w-6,h-6);g.strokeStyle=shade(color,.1);g.lineWidth=2;g.strokeRect(x+10,y+10,w-20,h-20);};
+  const glass=(x,y,w,h,cols=1,rows=1)=>{g.fillStyle='#9fb6c4';g.fillRect(x,y,w,h);g.fillStyle='rgba(255,255,255,.35)';g.beginPath();g.moveTo(x,y+h*.6);g.lineTo(x+w*.5,y);g.lineTo(x+w*.7,y);g.lineTo(x,y+h*.9);g.fill();
+    g.strokeStyle=shade(color,-.15);g.lineWidth=7;g.strokeRect(x,y,w,h);for(let i=1;i<cols;i++){g.beginPath();g.moveTo(x+w*i/cols,y);g.lineTo(x+w*i/cols,y+h);g.stroke();}for(let i=1;i<rows;i++){g.beginPath();g.moveTo(x,y+h*i/rows);g.lineTo(x+w,y+h*i/rows);g.stroke();}};
+  const m=26,ih=H-2*m;
+  if(style==='adv2p'){panel(m,m,W-2*m,ih*.40);panel(m,m+ih*.45,W-2*m,ih*.55);}
+  if(style==='logan'){g.fillStyle=shade(color,-.03);g.fillRect(8,8,W-16,H-16);}
+  if(style==='vista'){glass(m,m,W-2*m,ih*.6,2,3);panel(m,m+ih*.66,W-2*m,ih*.34);}
+  if(style==='other'){panel(m,m,95,ih*.18);panel(W-m-95,m,95,ih*.18);panel(m,m+ih*.22,95,ih*.4);panel(W-m-95,m+ih*.22,95,ih*.4);panel(m,m+ih*.66,95,ih*.34);panel(W-m-95,m+ih*.66,95,ih*.34);}
+  g.fillStyle='#b8b8b0';g.beginPath();g.arc(W-30,H*.54,10,0,7);g.fill();});}
+function winTex(fixed,grid){return tex(`w-${fixed}-${grid}`,300,400,(g,W,H)=>{g.fillStyle='#f6f6f2';g.fillRect(0,0,W,H);
+  const sashes=fixed?[[18,18,W-36,H-36]]:[[16,16,W-32,H/2-22],[16,H/2+6,W-32,H/2-22]];
+  for(const[x,y,w,h]of sashes){g.fillStyle='#a9bfcc';g.fillRect(x,y,w,h);const gr=g.createLinearGradient(x,y,x+w,y+h);gr.addColorStop(0,'rgba(255,255,255,.45)');gr.addColorStop(.5,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(x,y,w,h);
+    g.strokeStyle='#f6f6f2';g.lineWidth=6;
+    if(grid!=='none'){g.beginPath();g.moveTo(x+w/2,y);g.lineTo(x+w/2,y+h);g.stroke();}
+    if(grid==='4over4'){g.beginPath();g.moveTo(x,y+h/2);g.lineTo(x+w,y+h/2);g.stroke();}}});}
+function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse(o=>o.geometry&&o.geometry.dispose());}group=new THREE.Group();scene.add(group);
+  const room=S.rooms.find(r=>r.id===S.mainRoom);if(!room)return;const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
+  const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cz=pts.reduce((a,p)=>a+p[1],0)/pts.length;ctr.set(cx,0,cz);
+  span=Math.max(...pts.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))*2;
+  const s=S.sel,cw=casingP().widthIn/12,bh=baseP().heightIn/12;
+  const M={wall:new THREE.MeshStandardMaterial({color:'#e9e3d8',roughness:.95}),trim:new THREE.MeshStandardMaterial({color:s.trim,roughness:.5}),
+    floor:new THREE.MeshStandardMaterial({color:'#b48a5e',roughness:.8,side:THREE.DoubleSide})};
+  const box=(w,h,d,mat,pos,ry)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.copy(pos);m.rotation.y=ry;group.add(m);return m;};
+  const fl=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])))),M.floor);fl.rotation.x=Math.PI/2;group.add(fl);
+  pts.forEach((a,i)=>{const b=pts[(i+1)%pts.length];
+    const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)return;const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,nx=A>0?-uz:uz,nz=A>0?ux:-ux,ry=-Math.atan2(uz,ux);
+    const at=(t,off,y)=>new THREE.Vector3(a[0]+ux*t+nx*off,y,a[1]+uz*t+nz*off);
+    const ops=[];
+    for(const d of S.doors){const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:Math.min(d.h/12,Hc-.05),sill:0,door:d});}
+    for(const w of S.windows){const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
+    ops.sort((p,q)=>p.t-q.t);
+    const wall=(s0,s1,y0,y1)=>{if(s1-s0<.01||y1-y0<.01)return;box(s1-s0,y1-y0,T,M.wall,at((s0+s1)/2,-T/2,(y0+y1)/2),ry);};
+    const base=(s0,s1)=>{if(s1-s0<.05)return;box(s1-s0,bh,.06,M.trim,at((s0+s1)/2,.03,bh/2),ry);};
+    let cur=0,bcur=0;
+    for(const o of ops){const s0=Math.max(cur,o.t-o.w/2),s1=Math.min(L,o.t+o.w/2);wall(cur,s0,0,Hc);wall(s0,s1,o.top,Hc);
+      if(o.win)wall(s0,s1,0,o.sill);
+      box(s1-s0,.06,T,M.trim,at((s0+s1)/2,-T/2,o.top),ry);box(.06,o.top-o.sill,T,M.trim,at(s0,-T/2,(o.top+o.sill)/2),ry);box(.06,o.top-o.sill,T,M.trim,at(s1,-T/2,(o.top+o.sill)/2),ry);
+      const y0=o.win?o.sill-cw*.4:0,legH=o.top+cw-y0;
+      box(cw,legH,.07,M.trim,at(s0-cw/2,.035,y0+legH/2),ry);box(cw,legH,.07,M.trim,at(s1+cw/2,.035,y0+legH/2),ry);
+      box(s1-s0+2*cw+.08,cw*1.1,.09,M.trim,at((s0+s1)/2,.045,o.top+cw*.55),ry);
+      if(o.win){box(s1-s0+2*cw+.25,.08,.32,M.trim,at((s0+s1)/2,.12,o.sill),ry);const mw=matchWindow(o.win);
+        const g=new THREE.Mesh(new THREE.PlaneGeometry(s1-s0,o.top-o.sill),new THREE.MeshStandardMaterial({map:winTex(!!mw?.fixed,mw?.grid?s.grid:'none'),roughness:.3,side:THREE.DoubleSide}));
+        g.position.copy(at((s0+s1)/2,-T/2,(o.top+o.sill)/2));g.rotation.y=ry;group.add(g);}
+      if(o.door){const r=resolve(o.door);
+        if(r.kind!=='cased'){const col=r.ext?s.extColor:s.intColor,st=['adv2p','logan','vista'].includes(r.style)?r.style:'other';
+          const mat=new THREE.MeshStandardMaterial({map:doorTex(st,col,o.door.h>80),roughness:.55}),edge=new THREE.MeshStandardMaterial({color:col});
+          const leaves=r.kind==='pair'?2:1,lw=(s1-s0-.04)/leaves;
+          for(let i=0;i<leaves;i++){const m=new THREE.Mesh(new THREE.BoxGeometry(lw-.01,o.top-.03,.15),[edge,edge,edge,edge,mat,mat]);
+            m.position.copy(at(s0+.02+lw*(i+.5),-T/2,(o.top-.03)/2));m.rotation.y=ry;if((leaves===2&&i===1)||(leaves===1&&o.door.hand==='RH'))m.scale.x=-1;group.add(m);}}
+        base(bcur,s0-cw);bcur=s1+cw;}
+      cur=s1;}
+    wall(cur,L,0,Hc);base(bcur,L);});}
+function camDoll(){if(!camera)return;controls.target.set(ctr.x,3,ctr.z);camera.position.set(ctr.x+span*.55,span*.95+6,ctr.z+span*1.05);controls.update();}
+function camIn(){if(!camera)return;controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);controls.update();}
+$('#v-doll').onclick=camDoll;$('#v-in').onclick=camIn;
+
+/* ============ INIT ============ */
+window.addEventListener('resize',resize);setTool('select');resize();fit();refresh();
+if(!S.rooms.length)status('Load a PDF plan or click “Load demo plan” to start');
+</script>
+</body>
+</html>
