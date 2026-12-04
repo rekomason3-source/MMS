@@ -51,3 +51,13 @@ If no room is drawn, step 3 builds a review room automatically: one of each door
 
 ## Updating products and prices
 Edit the `ADV` block at the top of the script in `index.html`: SKUs, prices, casing, base, windows and hardware.
+
+## Training mode (4 · Training)
+Practice takeoffs for new staff, graded against an answer key.
+1. Enter your name, pick a practice plan (Jada or RILEY), click **Load plan PDF** and pick that job's PDF. It opens on the right page.
+2. Fill in size, kind, hand and jamb for each opening, plus the job totals (doors, windows, casing sets, casing sticks, base sticks).
+3. Click **Grade my takeoff**. The goal is 95%. Each miss shows the right answer and the MMS rule behind it.
+4. The training log keeps every graded attempt in this browser and shows which rules get missed most. **Export log (CSV)** to share it.
+
+Answer key notes: on Jada, the 7 doors JLee marked VERIFY accept the hand or VERIFY. The 5 disputed jambs (O17, O22-O25) are not graded until JLee confirms. On RILEY, R02 is only correct as VERIFY (never guess).
+Add a practice plan: add its takeoff JSON to `samples/` and its key to `TRAIN_KEYS` (built by the patch script from the JSON).
