@@ -55,6 +55,12 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
 #viewbtns{position:absolute;right:12px;top:12px;display:flex;gap:6px}
 #editor:empty{display:none}
 [hidden]{display:none!important}
+.tr-ok{background:var(--okbg)}.tr-bad{background:var(--badbg)}.tr-pend{background:var(--warnbg)}
+#tr-sheet input,#tr-sheet select{padding:3px 4px;font-size:12px}
+#tr-sheet input.sz{width:62px}
+.why{font-size:12px;color:var(--ink);margin:2px 0 0}
+.rules{margin:0;padding-left:18px;font-size:13px;display:grid;gap:6px}
+
 #print{display:none}
 @media print{
  header,main{display:none!important}
@@ -73,6 +79,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
     <button data-step="plan" class="on">1 · Plan</button>
     <button data-step="takeoff">2 · Takeoff &amp; Export</button>
     <button data-step="design">3 · 3D &amp; Quote</button>
+    <button data-step="train">4 · Training</button>
   </nav>
   <span id="status"></span>
 </header>
@@ -86,6 +93,14 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <label>PDF page <input type="number" id="page" value="1" min="1"></label>
       <button class="b" id="demo">Load demo plan</button>
     </div>
+    <h3>AI plan reader</h3>
+    <div class="row">
+      <label style="flex:1">Anthropic API key <input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off"></label>
+      <button class="b" id="ai-keysave">Save key</button>
+    </div>
+    <div class="row"><button class="b p" id="ai-read" disabled>Read plan with AI</button><label class="b" style="flex-direction:row;cursor:pointer;color:var(--ink)">Import takeoff file<input type="file" id="ai-file" accept=".json" hidden></label><span id="ai-cost" style="font-size:12px;color:var(--mute)"></span></div>
+    <div id="ai-out" class="note">Load a plan PDF, then click <b>Read plan with AI</b>. The AI reads the door schedule, window schedule and wall legend, and fills in the takeoff. Staff still verify every item.</div>
+    <div id="unplaced"></div>
     <h3>Wall legend (from plan)</h3>
     <div class="row">
       <label>Exterior walls <select id="lg-ext"><option>VERIFY</option><option>2x4</option><option>2x6</option></select></label>
@@ -104,7 +119,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
     <div id="opts-door">
       <h3>New door</h3>
       <div class="row">
-        <label>Kind <select id="d-kind"><option value="swing">Swing</option><option value="pair">Pair</option><option value="pocket">Pocket</option><option value="bifold">Bifold</option><option value="cased">Cased Opening</option></select></label>
+        <label>Kind <select id="d-kind"><option value="swing">Swing</option><option value="pair">Pair</option><option value="pocket">Pocket</option><option value="bifold">Bifold</option><option value="bypass">Bypass (sliding)</option><option value="cased">Cased Opening</option></select></label>
         <label>Int / Ext <select id="d-type"><option value="int">Interior</option><option value="ext">Exterior</option></select></label>
         <label>Hand <select id="d-hand"><option>VERIFY</option><option>LH</option><option>RH</option></select></label>
       </div>
@@ -148,7 +163,12 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <label>Waste % <input type="number" id="waste" min="0" max="50"></label>
     </div>
     <div class="row">
+      <label>Window casing <select id="wincase"><option value="4side">4 sides (2H+2W, picture frame)</option><option value="3side">3 sides (2H+W, stool below)</option></select></label>
+      <label>Crown <select id="s-crown"></select></label>
+    </div>
+    <div class="row">
       <button class="b p" id="xlsx">Export Excel package</button>
+      <button class="b" id="spruce">Export Spruce / ECI CSV</button>
       <button class="b" id="printsum">Customer summary (PDF)</button>
     </div>
     <div id="takeoff"></div>
@@ -161,6 +181,7 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
       <select id="mainroom" style="flex:1"></select>
       <label>Ceiling (ft) <input type="number" id="ceil" step="0.5" value="8"></label>
     </div>
+    <div id="rv-note" class="note" hidden></div>
     <h3>Interior doors (default line)</h3>
     <div class="row"><select id="s-intStyle" style="flex:1"></select></div>
     <div class="swatches" id="sw-intColor"></div>
@@ -176,6 +197,27 @@ tr.tot td{font-weight:700;border-top:2px solid var(--ink)}
     <h3>Quote (Advantage pricing)</h3>
     <div id="quote"></div>
     <div class="row"><button class="b p" id="printq">Print / PDF quote</button></div>
+  </section>
+  <!-- STEP 4: TRAINING -->
+  <section data-panel="train">
+    <h3>Practice takeoff</h3>
+    <div class="note">Do the takeoff yourself from the plan, then grade it. Every miss shows the MMS rule behind the right answer. Answers save in this browser.</div>
+    <div class="row">
+      <label>Trainee <input id="tr-name" placeholder="Your name" style="width:150px"></label>
+      <label>Practice plan <select id="tr-plan"></select></label>
+      <button class="b" id="tr-load">Load plan PDF</button>
+    </div>
+    <div id="tr-sheet"></div>
+    <div class="row">
+      <button class="b p" id="tr-grade">Grade my takeoff</button>
+      <button class="b" id="tr-clear">Clear answers</button>
+    </div>
+    <div id="tr-result"></div>
+    <h3>MMS rules</h3>
+    <div id="tr-rules"></div>
+    <h3>Training log</h3>
+    <div id="tr-log"></div>
+    <div class="row"><button class="b" id="tr-export">Export log (CSV)</button></div>
   </section>
 </aside>
 <div id="stage">
@@ -199,7 +241,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
    Edit SKUs / prices here. Anything not matched becomes "MMS REVIEW".
    ===================================================================== */
 const ADV = {
-  sheetDate: '2-06-26',
+  sheetDate: '2-18-26',  // prices checked against MMS_Advantage_SKU_list_2026-10-31.csv
   // 6/8 2-Panel Square Top, prehung 4-9/16, single bore, satin nickel hinge
   int68: {price:119.95, desc:'2 Panel Square Top Prehung, 4-9/16 Jamb, Single Bore, SN Hinge',
     sku:{18:{RH:'7200003',LH:'7200004'},24:{RH:'7200000',LH:'7200005'},28:{RH:'7200010',LH:'7200015'},30:{RH:'7200023',LH:'7200025'},32:{RH:'7200030',LH:'7200035'},36:{RH:'7200040',LH:'7200045'}}},
@@ -219,11 +261,11 @@ const ADV = {
   cased: {68:['4000008',39.95,'Economy Cased Opening Set 6/8 (fits up to 80×80)',80],80:['4000009',75.95,'Cased Opening 8/0 4-9/16 1x4 Set (fits up to 96×96)',96]},
   casedAdd69: {68:['1500153',19.95],80:['1500154',39.95]},
   windows: [
-    {w:32,h:72,sku:'5700101',price:259.95,name:'2/8 × 6/0',grid:{'2over2':['5700103',279.95],'4over4':['5700105',289.95]}},
+    {w:32,h:72,sku:'5700101',price:259.95,name:'2/8 × 6/0',grid:{'2over2':['5700103',269.95],'4over4':['5700105',279.95]}},
     {w:32,h:60,sku:'5700110',price:229.95,name:'2/8 × 5/0'},
     {w:32,h:36,sku:'5700113',price:159.95,name:'2/8 × 3/0'},
-    {w:36,h:48,sku:'5700120',price:195.95,name:'3/0 × 4/0'},
-    {w:48,h:12,sku:'5700130',price:164.95,name:'4/0 × 1/0 Fixed',fixed:true},
+    {w:36,h:48,sku:'5700120',price:209.95,name:'3/0 × 4/0'},
+    {w:48,h:12,sku:'5700130',price:129.95,name:'4/0 × 1/0 Fixed',fixed:true},
     {w:48,h:48,sku:'5700140',price:399.95,name:'4/0 × 4/0 Fixed Obscure Tempered',fixed:true}],
   hw: {SN:{name:'Noe Valley Mushroom SN',passage:['5600250',16.19],privacy:['5600260',17.09],dummy:['5600270',7.19],entry:['SPECIAL ORDER',23.99]},
        BLK:{name:'Noe Valley Mushroom BLK',passage:['5600200',19.79],privacy:['5600210',20.69],dummy:['5600220',8.99],entry:['SPECIAL ORDER',27.49]}},
@@ -237,6 +279,12 @@ const ADV = {
     {id:'b-mag7',name:'MDF Magnolia Base 7-1/4"',  sku:'4800285',lf:0.99,len:16,heightIn:7.25},
     {id:'b-l63', name:'PFJ L63e Base 5-1/4"',      sku:'2300125',lf:0.94,len:16,heightIn:5.25},
     {id:'b-554', name:'PFJ 554 Magnolia Base 5-1/4"',sku:'2000554',lf:0.94,len:16,heightIn:5.25}],
+  crown: [
+    {id:'none',  name:'No crown'},
+    {id:'cr-49', name:'MDF Crown 49 3-5/8"', sku:'3000082',lf:0.49,len:16},
+    {id:'cr-46', name:'MDF Crown 46 4-5/8"', sku:'3000085',lf:0.59,len:16},
+    {id:'cr-45', name:'MDF Crown 45 5-1/4"', sku:'3000077',lf:0.69,len:16},
+    {id:'cr-cove',name:'MDF 5" Cove Crown',  sku:'3002002',lf:0.79,len:16}],
   intStyles:[['adv2p','Advantage 2-Panel (Square Top 6/8 · Logan 8/0)'],['other','Other style — MMS REVIEW']],
   extStyles:[['logan','Advantage Logan 8/0 Ext Smooth (closeout)'],['vista','Advantage Vistagrande 6-Lite (closeout)'],['other','Other style — MMS REVIEW']],
   doorColors:[['Primed White','#f4f2ec'],['Black','#22252a'],['Navy','#26364f'],['Barn Red','#7c2a26'],['Sage','#7d8b6f'],['Oak Stain','#9a6a3a']],
@@ -250,7 +298,7 @@ const fresh=()=>({pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,ceil:8
   legend:{ext:'VERIFY',int:'VERIFY'},nextId:1,dn:1,wn:1,
   sel:{intStyle:'adv2p',extStyle:'logan',intColor:'#f4f2ec',extColor:'#26364f',grid:'none',casing:'c-9e',base:'b-l163',trim:'#f7f6f1'}});
 let S; try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){} if(!S||!S.legend) S=fresh();
-let bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
+let placeId=null, bg=null, history=[], selected=null, tool='select', pending=[], step='plan';
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const snap=()=>{history.push(JSON.stringify(S)); if(history.length>80) history.shift();};
@@ -261,6 +309,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const vv=s=>String(s).includes('VERIFY')?`<span class="v">${esc(s)}</span>`:esc(s);
 const casingP=()=>ADV.casing.find(c=>c.id===S.sel.casing)||ADV.casing[0];
 const baseP=()=>ADV.base.find(c=>c.id===S.sel.base)||ADV.base[0];
+const crownP=()=>ADV.crown.find(c=>c.id===(S.sel.crown||'none'))||ADV.crown[0];
 
 /* ============ GEOMETRY ============ */
 const k=()=>S.pxPerFt||20;
@@ -271,13 +320,13 @@ function nearestEdge(p,rooms=S.rooms){let best=null;for(const r of rooms)for(con
 const area=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2;
 const perim=pts=>pts.reduce((s,p,i)=>{const q=pts[(i+1)%pts.length];return s+Math.hypot(q[0]-p[0],q[1]-p[1]);},0);
 function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;}
-const onRoom=(r,item)=>edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
+const onRoom=(r,item)=>item.x!=null&&edges(r).some(([a,b])=>proj([item.x,item.y],a,b).d<0.75*k());
 const roomsOf=item=>S.rooms.filter(r=>onRoom(r,item));
 
 /* ============ MMS NORMALIZATION & RULES ============ */
 const fi=n=>`${Math.floor(n/12)}${n%12}`;                          // 36 -> "30", 80 -> "68"
 const sizeCode=d=>fi(d.w)+fi(d.h)+(d.kind==='pair'?' PR':'');
-const KIND_HAND={pair:'Pair',pocket:'Pocket',bifold:'Bifold',cased:'Cased Opening'};
+const KIND_HAND={pair:'Pair',pocket:'Pocket',bifold:'Bifold',bypass:'Bypass',cased:'Cased Opening'};
 function resolve(d){
   const kind=d.kind||'swing', type=d.type, ext=type==='ext';
   const wall=(d.wall&&d.wall!=='auto')?d.wall:S.legend[ext?'ext':'int'];
@@ -285,7 +334,7 @@ function resolve(d){
   const hand=kind==='swing'?(d.hand||'VERIFY'):KIND_HAND[kind];
   const style=kind==='cased'?'cased':((d.style&&d.style!=='auto')?d.style:(ext?S.sel.extStyle:S.sel.intStyle));
   const hw=kind==='cased'?'—':(d.hw||'SN');
-  const rooms=roomsOf(d).map(r=>r.name);
+  const rooms=roomsOf(d).map(r=>r.name);if(d.room&&!rooms.includes(d.room))rooms.push(d.room);
   let hwFn=null;
   if(kind==='swing') hwFn=ext?'entry':(d.hwFn&&d.hwFn!=='auto'?d.hwFn:(rooms.some(n=>/bath|powder/i.test(n))?'privacy':'passage'));
   if(kind==='pair'&&!ext) hwFn='dummy';
@@ -309,13 +358,15 @@ function resolve(d){
   if(d.fire)add('Fire Rating',ext?'Fire-rated exterior opening.':'Fire-rated opening (garage-to-house?).','Confirm fire rating, closer and threshold');
   if(jamb==='6-9/16'&&style!=='other')add('Value Eng.','2x6 wall needs 6-9/16 jamb; Advantage prehungs stock 4-9/16.',kind==='cased'?'Add 6-9/16 jamb upcharge':'Special order 6-9/16 or extension jamb');
   if(!H)add('Odd Size',`Height ${d.h}″ is not 6/8 or 8/0.`,'Review — likely special order');
-  else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
+  else if(!sku&&jamb==='4-9/16'&&style!=='other'&&kind!=='bifold'&&kind!=='bypass'&&!(kind==='swing'&&hand==='VERIFY'))add('Non-Stock',`${code} ${STYLE_NAMES[style]||kind} not in Advantage stock.`,'Suggest in-stock alternative or special order');
   if(style==='other')add('Spec Needed','Door style not on Advantage program.','Get exact spec / special order quote');
+  if(d.aiConf==='Low')add('AI Low Confidence','AI could not read this opening clearly.','Check against plan and schedule');
   if(kind==='bifold')add('Bifold','Bifold not on Advantage program.','Quote separately');
+  if(kind==='bypass')add('Bypass','Bypass slider not on Advantage program.','Quote separately: slabs + track kit');
   if(kind==='cased'&&jamb==='6-9/16'&&H){price=(price||0)+ADV.casedAdd69[H][1];desc+=' + 6-9/16 jamb add';}
   const low=issues.some(i=>/Missing Swing|Missing Jamb/.test(i.type));
   const conf=low?'Low':issues.length?'Medium':'High', status=low?'Verify':issues.length?'Review':'Clean';
-  const sides=kind==='cased'?0:ext?1:2;
+  const sides=kind==='cased'?0:(ext||kind==='bypass')?1:2;
   return{d,mark:d.mark,kind,type,ext,code,hand,style,styleName:kind==='cased'?'Cased Opening':(STYLE_NAMES[style]||style),jamb,wall,hw,hwFn,fire:!!d.fire,rooms,issues,sku,price,desc,conf,status,sides,H};
 }
 const RANK={High:0,Medium:1,Low:2},SRANK={Clean:0,Review:1,Verify:2};
@@ -348,24 +399,28 @@ function takeoff(){
   // casing
   let casLF=0;const sets={68:0,80:0};
   for(const r of doors){if(!r.sides)continue;if(cas.set68&&r.H&&r.d.w<=36)sets[r.H]+=r.sides;else casLF+=r.sides*(2*r.d.h/12+r.d.w/12+0.5);}
-  for(const w of S.windows)casLF+=2*w.h/12+2*w.w/12+0.67;
-  for(const H of[68,80])if(sets[H]){const s=cas['set'+H];add(s[0],s[2],sets[H]*U,'SET',s[1],'One set per door side');}
+  const win3=S.winCase==='3side';for(const w of S.windows)casLF+=win3?2*w.h/12+w.w/12:2*w.h/12+2*w.w/12+0.67;
+  for(const H of[68,80])if(sets[H]){const s=cas['set'+H],n=Math.ceil(sets[H]*U/2);add(s[0],s[2],n,'SET',s[1],`1 set (5 pcs) trims both sides of 1 door; ${sets[H]*U} sides`);}
   const casSticks=Math.ceil(casLF*wf/cas.len);if(casSticks)add(cas.sku,`${cas.name} - ${cas.len}'`,casSticks*cas.len*U,'LF',cas.lf,`${casSticks*U} pcs @ ${cas.len}' (windows + wide openings)`);
   // base
   const rooms=S.rooms.map(r=>{const per=perim(r.pts)/k(),ded=S.doors.filter(d=>onRoom(r,d)).reduce((a,d)=>a+d.w/12,0);return{name:r.name,area:Math.abs(area(r.pts))/k()**2,per,ded,base:Math.max(0,per-ded)};});
   const baseLF=rooms.reduce((a,r)=>a+r.base,0),baseSticks=Math.ceil(baseLF*wf/bas.len);
   if(baseSticks)add(bas.sku,`${bas.name} - ${bas.len}'`,baseSticks*bas.len*U,'LF',bas.lf,`${baseSticks*U} pcs @ ${bas.len}'`);
+  const cr=crownP(),crownLF=cr.sku?rooms.reduce((a,r)=>a+r.per,0):0,crownSticks=cr.sku?Math.ceil(crownLF*wf/cr.len):0;
+  if(crownSticks)add(cr.sku,`${cr.name} - ${cr.len}'`,crownSticks*cr.len*U,'LF',cr.lf,`${crownSticks*U} pcs @ ${cr.len}' (full room perimeter)`);
   // windows
   const wins=S.windows.map(w=>{const m=matchWindow(w);let sku=m?.sku,price=m?.price,name=m?.name;
     if(m?.grid&&S.sel.grid!=='none'){[sku,price]=m.grid[S.sel.grid];name+=S.sel.grid==='2over2'?' GBD 2/2':' GBD 4/4';}
-    return{...w,rooms:roomsOf(w).map(r=>r.name),m,sku,price,name:name||`${fi(w.w)} × ${fi(w.h)} (${w.w}×${w.h})`};});
+    return{...w,rooms:roomsOf(w).map(r=>r.name).concat(w.x==null&&w.room?[w.room]:[]),m,sku,price,name:name||`${fi(w.w)}${fi(w.h)} (${w.w}″×${w.h}″)`};});
   for(const w of wins){if(w.sku)add(w.sku,`Window ${w.name}`,U,'EA',w.price);else add('MMS REVIEW',`Window ${w.name} — non-stock size`,U,'EA',null,'Special order / suggest stock size');}
   const verify=[];
   for(const r of doors)for(const i of r.issues)verify.push({type:i.type,mark:r.mark,problem:i.problem,action:i.action});
-  for(const w of wins)if(!w.m)verify.push({type:'Non-Stock',mark:w.mark,problem:`Window ${w.w}×${w.h} not on Advantage program.`,action:'Suggest stock size or special order'});
+  for(const w of wins)if(w.aiConf==='Low')verify.push({type:'AI Low Confidence',mark:w.mark,problem:'AI could not read this window clearly.',action:'Check against plan and schedule'});
+  const ns=new Map();for(const w of wins)if(!w.m){const key=w.w+'×'+w.h;if(!ns.has(key))ns.set(key,[]);ns.get(key).push(w.mark);}
+  for(const[key,mk]of ns)verify.push({type:'Non-Stock',mark:mk.join(', '),problem:`${mk.length} window(s) ${key} not on Advantage program.`,action:'Suggest stock size or special order'});
   if(S.legend.ext==='VERIFY'||S.legend.int==='VERIFY')verify.unshift({type:'Wall Legend',mark:'All',problem:'Wall-type legend not confirmed.',action:'Read plan legend for 2x4 / 2x6 walls'});
   const L=[...lines.values()];
-  return{doors,wins,rooms,verify,lines:L,casLF,baseLF,wf,U,cas,bas,
+  return{doors,wins,rooms,verify,lines:L,casLF,baseLF,crownLF,cr,wf,U,cas,bas,
     total:L.reduce((a,l)=>a+(l.price!=null?l.price*l.qty:0),0),unpriced:L.filter(l=>l.price==null).length,
     ext:doors.filter(d=>d.ext).length,int:doors.filter(d=>!d.ext).length};}
 
@@ -384,7 +439,7 @@ function renderTakeoff(){const T=takeoff(),G=doorGroups();let h='';
   h+=`<h3>Base by room</h3><table><tr><th>Room</th><th class="n">SF</th><th class="n">Perim</th><th class="n">− Openings</th><th class="n">Base LF</th></tr>`+
     T.rooms.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${f1(r.area)}</td><td class="n">${f1(r.per)}</td><td class="n">${f1(r.ded)}</td><td class="n">${f1(r.base)}</td></tr>`).join('')+
     `<tr class="tot"><td>Total</td><td class="n">${f1(T.rooms.reduce((a,r)=>a+r.area,0))}</td><td></td><td></td><td class="n">${f1(T.baseLF)}</td></tr></table>`;
-  h+=`<div class="note">Rules: interior opening = 2 casing sides, exterior = 1. Advantage 9e casing goes as sets for doors up to 3/0. Windows and wide openings are figured in LF. Base = room perimeter − openings. ${S.waste}% waste is added before rounding up to full lengths. Pricing comes from Advantage Sheets ${ADV.sheetDate} only. Nothing gets a price unless it matches that sheet.</div>`;
+  h+=`<div class="note">Rules: interior opening = 2 casing sides, exterior = 1. Advantage 9e casing goes as sets for doors up to 3/0. Windows and wide openings are figured in LF; window casing = ${S.winCase==='3side'?'3 sides (2H + W, stool/apron below)':'4 sides (2H + 2W, picture frame)'}. Crown = ${crownP().sku?'full room perimeter':'not included'}. Base = room perimeter − openings. ${S.waste}% waste is added before rounding up to full lengths. Pricing comes from Advantage Sheets ${ADV.sheetDate} only (checked against the 10-31-26 SKU list). Nothing gets a price unless it matches that sheet.</div>`;
   $('#takeoff').innerHTML=h;}
 
 /* ============ EXPORTS ============ */
@@ -397,12 +452,22 @@ $('#xlsx').onclick=()=>{const T=takeoff(),G=doorGroups(),U=T.U,job=S.job||'MMS J
   const s3=[['Issue Type','Plan Mark','Problem','Action']];T.verify.forEach(v=>s3.push([v.type,v.mark,v.problem,v.action]));
   const s4=[['Mark','Size','W (in)','H (in)','Sill (in)','Room(s)','Advantage MMS #'],...T.wins.map(w=>[w.mark,w.name,w.w,w.h,w.sill,w.rooms.join('/'),w.sku||'MMS REVIEW']),[],
     ['Room','SF','Perimeter LF','Opening deduct LF','Base LF'],...T.rooms.map(r=>[r.name,+r.area.toFixed(1),+r.per.toFixed(1),+r.ded.toFixed(1),+r.base.toFixed(1)]),[],
-    ['Casing',T.cas.name,'LF (non-set)',+T.casLF.toFixed(1)],['Base',T.bas.name,'LF',+T.baseLF.toFixed(1)],['Waste %',S.waste],['Units',U],['Wall legend','Ext '+S.legend.ext,'Int '+S.legend.int]];
+    ['Casing',T.cas.name,'LF (non-set)',+T.casLF.toFixed(1)],['Base',T.bas.name,'LF',+T.baseLF.toFixed(1)],['Crown',T.cr.name,'LF',+T.crownLF.toFixed(1)],['Window casing rule',S.winCase==='3side'?'3 sides (2H+W)':'4 sides (2H+2W)'],['Waste %',S.waste],['Units',U],['Wall legend','Ext '+S.legend.ext,'Int '+S.legend.int]];
   const name=`${job.replace(/[^\w\- ]+/g,'').trim()||'MMS_Job'}_Takeoff.xlsx`;
   if(window.XLSX){const wb=XLSX.utils.book_new();const sh=(rows,n,w)=>{const s=XLSX.utils.aoa_to_sheet(rows);s['!cols']=w.map(x=>({wch:x}));XLSX.utils.book_append_sheet(wb,s,n);};
     sh(s1,'01_Door_Takeoff',[6,9,9,22,10,12,34,22,11,13,14]);sh(s2,'02_Spruce_Prep',[16,60,8,6,10,10,36]);sh(s3,'03_Verify_List',[16,10,52,44]);sh(s4,'04_Windows_Trim',[14,30,10,10,10,24,16]);
     XLSX.writeFile(wb,name);status('Exported '+name);}
   else{const csv=[...s1,[],...s2,[],...s3].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=name.replace('.xlsx','.csv');a.click();}};
+
+/* Spruce / ECI import CSV: column order matches the 812 Rocheblave export in the handoff files */
+$('#spruce').onclick=()=>{const T=takeoff(),job=S.job||'MMS Job';
+  const q=c=>{c=String(c??'');return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;};
+  const rows=[['Item','Description','Qnty','Qty U/M','Unit Price','Price U/M','Disc','Ext Amt','ItemSet']];
+  for(const l of T.lines){const rev=!/^\d{7}$/.test(l.code)||l.price==null;
+    const desc=l.desc+(l.notes?' - '+l.notes:'');
+    const pr=l.price??0;rows.push([rev?'REVIEW':l.code,desc,l.qty,l.um,pr,l.um,0,+(pr*l.qty).toFixed(2),rev?'Needs Review':'Good - Advantage']);}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
+  a.download=`${job.replace(/[^\w\- ]+/g,'').trim()||'MMS_Job'}_spruce_eci.csv`;a.click();status('Exported Spruce / ECI CSV - staff review before import');};
 
 function customerSummary(withImg){const T=takeoff(),mr=S.rooms.find(r=>r.id===S.mainRoom);
   const img=withImg&&renderer?(renderer.render(scene,camera),renderer.domElement.toDataURL('image/jpeg',.9)):'';
@@ -431,6 +496,8 @@ function fit(){const r=cv.getBoundingClientRect();let w,h;
     const x0=Math.min(...xs)-50,y0=Math.min(...ys)-50;w=Math.max(...xs)+50-x0;h=Math.max(...ys)+50-y0;view.s=Math.min(r.width/w,r.height/h);view.ox=-x0*view.s+(r.width-w*view.s)/2;view.oy=-y0*view.s+(r.height-h*view.s)/2;return draw();}
   if(bg){w=bg.width;h=bg.height}else{w=1000;h=700}
   view.s=Math.min(r.width/w,r.height/h)*.95;view.ox=(r.width-w*view.s)/2;view.oy=(r.height-h*view.s)/2;draw();}
+const parseFt=t=>{t=String(t??'').replace(/[″“”]/g,'"').replace(/[′‘’]/g,"'").trim();if(/^\d+(\.\d+)?$/.test(t))return +t;
+  const m=t.match(/^(\d+(?:\.\d+)?)\s*'\s*-?\s*(?:(\d+(?:\.\d+)?)(?:\s+(\d+)\/(\d+))?\s*"?)?$/);return m?+m[1]+((+m[2]||0)+(m[3]?m[3]/m[4]:0))/12:NaN;};
 const toW=(mx,my)=>[(mx-view.ox)/view.s,(my-view.oy)/view.s];
 function draw(){
   if(!cv.width)return;const W=cv.width/dpr,H=cv.height/dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
@@ -456,6 +523,7 @@ function arcDoor(hx,hy,ux,uy,R,sgn,towardSign,px){const nx=-uy*sgn,ny=ux*sgn;
   const a0=Math.atan2(ny,nx),a1=Math.atan2(uy*towardSign,ux*towardSign);let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
   ctx.setLineDash([4*px,3*px]);ctx.beginPath();ctx.arc(hx,hy,R,a0,a1,da<0);ctx.stroke();ctx.setLineDash([]);}
 function drawOpening(o,isDoor,px){
+  if(o.x==null)return;
   const ne=nearestEdge([o.x,o.y]);const ux=ne&&ne.d<k()?ne.ux:1,uy=ne&&ne.d<k()?ne.uy:0;
   const half=o.w/12*k()/2,x0=o.x-ux*half,y0=o.y-uy*half,x1=o.x+ux*half,y1=o.y+uy*half;
   const kind=o.kind||'swing',r=isDoor?resolve(o):null;
@@ -467,6 +535,7 @@ function drawOpening(o,isDoor,px){
     if(kind==='pair'){arcDoor(x0,y0,ux,uy,half,sgn,1,px);arcDoor(x1,y1,ux,uy,half,sgn,-1,px);}
     if(kind==='pocket'){ctx.setLineDash([5*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x0-ux*half*2,y0-uy*half*2);ctx.stroke();ctx.setLineDash([]);}
     if(kind==='bifold'){const nx=-uy*sgn*half*.35,ny=ux*sgn*half*.35;ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(o.x-ux*half/2+nx,o.y-uy*half/2+ny);ctx.lineTo(o.x,o.y);ctx.lineTo(o.x+ux*half/2+nx,o.y+uy*half/2+ny);ctx.lineTo(x1,y1);ctx.stroke();}
+    if(kind==='bypass'){const nx=-uy*sgn*3*px,ny=ux*sgn*3*px,e=half*.15;ctx.beginPath();ctx.moveTo(x0+nx,y0+ny);ctx.lineTo(o.x+ux*e+nx,o.y+uy*e+ny);ctx.moveTo(o.x-ux*e-nx,o.y-uy*e-ny);ctx.lineTo(x1-nx,y1-ny);ctx.stroke();}
     ctx.lineWidth=(selected===o?6:4)*px;if(kind==='cased')ctx.setLineDash([3*px,3*px]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();ctx.setLineDash([]);
   }else{ctx.lineWidth=(selected===o?3:1.6)*px;for(const off of[-2.5,2.5]){ctx.beginPath();ctx.moveTo(x0-uy*off*px,y0+ux*off*px);ctx.lineTo(x1-uy*off*px,y1+ux*off*px);ctx.stroke();}}
   ctx.fillStyle=col;ctx.font=`600 ${10*px}px system-ui`;ctx.textAlign='center';
@@ -478,7 +547,7 @@ function snapPt(p){const R=10/view.s;for(const r of S.rooms)for(const q of r.pts
     if(Math.abs(dy)<Math.abs(dx)*.15)return[p[0],l[1]];if(Math.abs(dx)<Math.abs(dy)*.15)return[l[0],p[1]];}
   return p;}
 function hit(p){const R=12/view.s;
-  for(const o of[...S.doors,...S.windows])if(Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
+  for(const o of[...S.doors,...S.windows])if(o.x!=null&&Math.hypot(o.x-p[0],o.y-p[1])<Math.max(R,o.w/24*k()))return o;
   for(const r of[...S.rooms].reverse())if(inPoly(p,r.pts))return r;return null;}
 
 let drag=null,spaceDown=false;
@@ -489,9 +558,11 @@ window.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();mouse
   if(drag||pending.length)draw();});
 window.addEventListener('mouseup',e=>{if(!drag)return;const d=drag;drag=null;if(!d.moved&&tool==='select'&&e.target===cv){selected=hit(toW(...mouse));showEditor();draw();}});
 cv.addEventListener('click',()=>{if(tool==='select'||spaceDown)return;const p=snapPt(toW(...mouse));
-  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFloat(prompt('Real distance between these two points, in FEET (e.g. 12.5):'));
+  if(tool==='scale'){pending.push(p);if(pending.length===2){const ft=parseFt(prompt('Real distance between these two points. Feet, or as written on the plan: 12.5   or   47\'-1 1/2"'));
       if(ft>0){snap();S.pxPerFt=Math.hypot(pending[1][0]-pending[0][0],pending[1][1]-pending[0][1])/ft;}pending=[];commit();}draw();return;}
   if(tool==='room'){if(pending.length>2&&p[0]===pending[0][0]&&p[1]===pending[0][1])return closeRoom();pending.push(p);draw();return;}
+  if(tool==='place'){const o=[...S.doors,...S.windows].find(x=>x.id===placeId);const ne=nearestEdge(p);snap();
+    if(o){o.x=ne&&ne.d<2*k()?ne.x:p[0];o.y=ne&&ne.d<2*k()?ne.y:p[1];}placeId=null;setTool('select');commit();return;}
   if(tool==='door'||tool==='window'){const ne=nearestEdge(p);let x=p[0],y=p[1];if(ne&&ne.d<2*k()){x=ne.x;y=ne.y;}snap();
     if(tool==='door')S.doors.push({id:S.nextId++,mark:'D'+S.dn++,x,y,kind:$('#d-kind').value,type:$('#d-type').value,w:+$('#d-w').value,h:+$('#d-h').value,
       hand:$('#d-hand').value,fire:$('#d-fire').checked,style:'auto',wall:'auto',hw:'SN',hwFn:'auto',notes:'',flip:false});
@@ -519,7 +590,7 @@ function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;i
     <div class="row"><button class="b" data-act="main">${o.id===S.mainRoom?'★ Main room':'Make main room'}</button><button class="b" data-act="del">Delete</button></div>`;
   else if('kind' in o){const r=resolve(o);
     h=`<div class="row"><label>Mark <input data-k="mark" value="${esc(o.mark)}" style="width:70px"></label>
-      <label>Kind <select data-k="kind">${['swing','pair','pocket','bifold','cased'].map(v=>opt(v,o.kind)).join('')}</select></label>
+      <label>Kind <select data-k="kind">${['swing','pair','pocket','bifold','bypass','cased'].map(v=>opt(v,o.kind)).join('')}</select></label>
       <label>Int/Ext <select data-k="type">${opt('int',o.type,'Interior')}${opt('ext',o.type,'Exterior')}</select></label></div>
      <div class="row"><label>W (in) <input type="number" data-k="w" value="${o.w}"></label><label>H (in) <input type="number" data-k="h" value="${o.h}"></label>
       ${o.kind==='swing'?`<label>Hand <select data-k="hand">${['VERIFY','LH','RH'].map(v=>opt(v,o.hand)).join('')}</select></label>`:''}
@@ -540,12 +611,17 @@ function showEditor(){const el=$('#editor'),o=selected;$('#noedit').hidden=!!o;i
     if(a==='flip')o.flip=!o.flip;if(a==='main')S.mainRoom=o.id;commit();showEditor();});}
 
 /* ============ LOADING PLANS ============ */
+let planDoc=null,pdfDoc=null;
+async function showPdfPage(){if(!pdfDoc)return;const n=Math.min(Math.max(1,+$('#page').value||1),pdfDoc.numPages);$('#page').value=n;
+  const page=await pdfDoc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${pdfDoc.numPages}. Pick the floor plan page, then set the scale.`);draw();}
+$('#page').onchange=()=>showPdfPage().catch(err=>status('Could not show page: '+err.message));
+const toB64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
 $('#file').onchange=async e=>{const f=e.target.files[0];if(!f)return;status('Loading plan…');
-  try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-      const doc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,+$('#page').value||1),doc.numPages);
-      const page=await doc.getPage(n);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
-      await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;bg=c;status(`PDF page ${n} of ${doc.numPages} loaded. Set the scale next.`);}
-    else{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded. Set the scale next.');}
+  try{const isPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+    planDoc={name:f.name,media:isPdf?'application/pdf':(f.type||'image/png'),size:f.size,b64:await toB64(f)};$('#ai-read').disabled=false;if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){const pdfjs=window.pdfjsLib;pdfjs.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      pdfDoc=await pdfjs.getDocument({data:await f.arrayBuffer()}).promise;await showPdfPage();}
+    else{pdfDoc=null;const img=new Image();img.src=URL.createObjectURL(f);await img.decode();bg=img;status('Image loaded. Set the scale next.');}
     snap();Object.assign(S,{pxPerFt:null,rooms:[],doors:[],windows:[],mainRoom:null,dn:1,wn:1});selected=null;showEditor();commit();fit();setTool('scale');
   }catch(err){status('Could not load file: '+err.message);}};
 $('#demo').onclick=()=>{snap();bg=null;const g=20,o=60,P=(x,y)=>[o+x*g,o+y*g],R=(name,x0,y0,x1,y1)=>({id:S.nextId++,name,pts:[P(x0,y0),P(x1,y0),P(x1,y1),P(x0,y1)]});
@@ -565,15 +641,15 @@ $('#clear').onclick=()=>{if(!confirm('Start a new project? (Unsaved work will be
 
 /* ============ TOOLS / STEPS ============ */
 const HINTS={select:'Click to select · drag to pan · scroll to zoom',scale:'Click two points of a known dimension, then enter the length in feet',
-  room:'Click the corners (they snap square). Click the first point, double-click or press Enter to close.',door:'Click on a wall to place a door. It snaps to the nearest wall.',window:'Click on a wall to place a window'};
+  room:'Click the corners (they snap square). Click the first point, double-click or press Enter to close.',door:'Click on a wall to place a door. It snaps to the nearest wall.',window:'Click on a wall to place a window',place:'Click the wall where this opening goes'};
 function setTool(t){tool=t;pending=[];$$('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
   $('#opts-door').hidden=t!=='door';$('#opts-window').hidden=t!=='window';cv.style.cursor=t==='select'?'grab':'crosshair';hint();draw();}
 $$('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
-function hint(){$('#hint').textContent=step==='design'?'Drag to orbit · scroll to zoom · right-drag to pan':HINTS[tool];}
+function hint(){$('#hint').textContent=step==='design'?'Drag to orbit · scroll to zoom · right-drag to pan':step==='train'?'Read the plan here · scroll to zoom · drag to pan · fill in the answer sheet on the left':HINTS[tool];}
 function status(t){$('#status').textContent=t;}
 $$('#steps button').forEach(b=>b.onclick=()=>setStep(b.dataset.step));
 function setStep(s){step=s;$$('#steps button').forEach(b=>b.classList.toggle('on',b.dataset.step===s));$$('section[data-panel]').forEach(p=>p.classList.toggle('on',p.dataset.panel===s));
-  $('#aside').classList.toggle('wide',s==='takeoff');
+  $('#aside').classList.toggle('wide',s==='takeoff'||s==='train');if(s==='train')renderTrain();
   const is3=s==='design';$('#three').hidden=!is3;$('#viewbtns').hidden=!is3;cv.hidden=is3;
   setTimeout(()=>{if(is3){init3D();build3D();camDoll();}else resize();},170);refresh();hint();}
 $('#w-size').onchange=e=>{if(e.target.value==='custom')return;const[w,h]=e.target.value.split('x');$('#w-w').value=w;$('#w-h').value=h;};
@@ -586,10 +662,14 @@ function selBind(id,opts,key){const el=$(id);el.innerHTML=opts.map(([v,l])=>`<op
 function refresh(){
   $('#scaleinfo').innerHTML=S.pxPerFt?`Scale set: <b>${f1(S.pxPerFt)} px/ft</b>`:'Scale is <b>not set</b>. Click <b>Set Scale</b> and measure a known dimension.';
   $('#scaleinfo').classList.toggle('warn',!S.pxPerFt);
-  $('#waste').value=S.waste;$('#units').value=S.units;$('#ptype').value=S.ptype;$('#ceil').value=S.ceil;$('#job').value=S.job||'';
+  $('#waste').value=S.waste;$('#wincase').value=S.winCase||'4side';$('#s-crown').value=S.sel.crown||'none';$('#units').value=S.units;$('#ptype').value=S.ptype;$('#ceil').value=S.ceil;$('#job').value=S.job||'';
   $('#lg-ext').value=S.legend.ext;$('#lg-int').value=S.legend.int;
   ['intStyle','extStyle','grid','casing','base'].forEach(k=>{const el=$('#s-'+k);if(el)el.value=S.sel[k];});
   $('#mainroom').innerHTML=S.rooms.length?S.rooms.map(r=>`<option value="${r.id}"${r.id===S.mainRoom?' selected':''}>${esc(r.name)}</option>`).join(''):'<option>— draw rooms on the plan first —</option>';
+  const un=[...S.doors,...S.windows].filter(o=>o.x==null);
+  $('#unplaced').innerHTML=un.length?`<h3>From AI, not on plan (${un.length})</h3><div class="note">These count in the takeoff already. Place them on the plan to include them in the base LF and the 3D view.</div><table>`+
+    un.map(o=>`<tr><td><b>${esc(o.mark)}</b></td><td>${'kind' in o?esc(resolve(o).code+' '+(o.kind==='swing'?o.hand:o.kind)):esc(fi(o.w)+fi(o.h)+' window')}</td><td>${esc(o.room||'')}</td><td><button class="b" data-place="${o.id}">Place</button></td></tr>`).join('')+'</table>':'';
+  $$('[data-place]').forEach(b=>b.onclick=()=>{placeId=+b.dataset.place;setTool('place');});
   if(step==='takeoff')renderTakeoff();if(step==='design')renderQuote();}
 function renderQuote(){const T=takeoff();
   $('#quote').innerHTML='<table><tr><th>MMS #</th><th>Item</th><th class="n">Qty</th><th class="n">Ext</th></tr>'+T.lines.map(l=>`<tr><td>${l.code==='MMS REVIEW'?'<span class="v">REVIEW</span>':esc(l.code)}</td><td>${esc(l.desc)}</td><td class="n">${l.qty} ${l.um}</td><td class="n">${l.price!=null?money(l.price*l.qty):'—'}</td></tr>`).join('')+
@@ -598,6 +678,9 @@ function renderQuote(){const T=takeoff();
 $('#lg-ext').onchange=e=>{snap();S.legend.ext=e.target.value;commit();showEditor();};
 $('#lg-int').onchange=e=>{snap();S.legend.int=e.target.value;commit();showEditor();};
 $('#waste').onchange=e=>{S.waste=+e.target.value||0;commit();};
+$('#wincase').onchange=e=>{S.winCase=e.target.value;commit();};
+$('#s-crown').innerHTML=ADV.crown.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+$('#s-crown').onchange=e=>{S.sel.crown=e.target.value;commit();};
 $('#units').onchange=e=>{S.units=Math.max(1,+e.target.value|0);commit();};
 $('#ptype').onchange=e=>{S.ptype=e.target.value;commit();};
 $('#job').onchange=e=>{S.job=e.target.value;save();};
@@ -637,8 +720,20 @@ function winTex(fixed,grid){return tex(`w-${fixed}-${grid}`,300,400,(g,W,H)=>{g.
     g.strokeStyle='#f6f6f2';g.lineWidth=6;
     if(grid!=='none'){g.beginPath();g.moveTo(x+w/2,y);g.lineTo(x+w/2,y+h);g.stroke();}
     if(grid==='4over4'){g.beginPath();g.moveTo(x,y+h/2);g.lineTo(x+w,y+h/2);g.stroke();}}});}
+function reviewRoom(){const K=k(),ws=[...new Map(S.windows.map(w=>[w.w+'x'+w.h,w])).values()];
+  const G=[...new Map(doorGroups().map(g=>[[g.code,g.kind,g.ext,g.style].join('|'),g])).values()];
+  if(!G.length&&!ws.length)return null;const gap=1,W=28,D=22;
+  const walls=[[W,(c)=>[c,0]],[D,(c)=>[W,c]],[D,(c)=>[0,D-c]]];// doors: back + right wall; windows: left wall
+  const doors=[],windows=[];let wi=0,t=gap;
+  for(const g of G){const w=g.d.w/12;while(wi<2&&t+w>walls[wi][0]-gap){wi++;t=gap;}if(wi>=2)break;
+    const[x,y]=walls[wi][1](t+w/2);doors.push({...g.d,x:x*K,y:y*K});t+=w+gap;}
+  wi=2;t=gap;for(const w of ws){const ww=w.w/12;if(t+ww>walls[2][0]-gap)break;
+    const[x,y]=walls[wi][1](t+ww/2);windows.push({...w,x:x*K,y:y*K});t+=ww+gap;}
+  return{pts:[[0,0],[W*K,0],[W*K,D*K],[0,D*K]],doors,windows,nd:doors.length,td:G.length,nw:windows.length,tw:ws.length};}
 function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse(o=>o.geometry&&o.geometry.dispose());}group=new THREE.Group();scene.add(group);
-  const room=S.rooms.find(r=>r.id===S.mainRoom);if(!room)return;const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
+  let room=S.rooms.find(r=>r.id===S.mainRoom),DOORS=S.doors,WINS=S.windows;$('#rv-note').hidden=!!room;
+  if(!room){const rv=reviewRoom();if(!rv)return;room={pts:rv.pts};DOORS=rv.doors;WINS=rv.windows;
+    $('#rv-note').innerHTML=`<b>Review room</b> (auto, not to scale): one of each door type (${rv.nd} of ${rv.td}) and window size (${rv.nw} of ${rv.tw}). Draw a room on the plan and pick it above to see the real room.`;}const K=k(),pts=room.pts.map(p=>[p[0]/K,p[1]/K]),A=area(pts),Hc=S.ceil||8,T=0.4;
   const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cz=pts.reduce((a,p)=>a+p[1],0)/pts.length;ctr.set(cx,0,cz);
   span=Math.max(...pts.map(p=>Math.hypot(p[0]-cx,p[1]-cz)))*2;
   const s=S.sel,cw=casingP().widthIn/12,bh=baseP().heightIn/12;
@@ -650,8 +745,8 @@ function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse
     const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<.1)return;const ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L,nx=A>0?-uz:uz,nz=A>0?ux:-ux,ry=-Math.atan2(uz,ux);
     const at=(t,off,y)=>new THREE.Vector3(a[0]+ux*t+nx*off,y,a[1]+uz*t+nz*off);
     const ops=[];
-    for(const d of S.doors){const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:Math.min(d.h/12,Hc-.05),sill:0,door:d});}
-    for(const w of S.windows){const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
+    for(const d of DOORS){if(d.x==null)continue;const q=proj([d.x/K,d.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:d.w/12,top:Math.min(d.h/12,Hc-.05),sill:0,door:d});}
+    for(const w of WINS){if(w.x==null)continue;const q=proj([w.x/K,w.y/K],a,b);if(q.d<.75)ops.push({t:q.t*L,w:w.w/12,top:(w.sill+w.h)/12,sill:w.sill/12,win:w});}
     ops.sort((p,q)=>p.t-q.t);
     const wall=(s0,s1,y0,y1)=>{if(s1-s0<.01||y1-y0<.01)return;box(s1-s0,y1-y0,T,M.wall,at((s0+s1)/2,-T/2,(y0+y1)/2),ry);};
     const base=(s0,s1)=>{if(s1-s0<.05)return;box(s1-s0,bh,.06,M.trim,at((s0+s1)/2,.03,bh/2),ry);};
@@ -675,10 +770,192 @@ function build3D(){if(!scene)return;if(group){scene.remove(group);group.traverse
       cur=s1;}
     wall(cur,L,0,Hc);base(bcur,L);});}
 function camDoll(){if(!camera)return;controls.target.set(ctr.x,3,ctr.z);camera.position.set(ctr.x+span*.55,span*.95+6,ctr.z+span*1.05);controls.update();}
-function camIn(){if(!camera)return;controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);controls.update();}
+function camIn(){if(!camera)return;const K=k(),d=S.doors.find(d=>d.x!=null&&roomsOf(d).some(r=>r.id===S.mainRoom));
+  if(d){const tx=d.x/K,tz=d.y/K,dx=tx-ctr.x,dz=tz-ctr.z,L=Math.hypot(dx,dz)||1;controls.target.set(tx,4,tz);camera.position.set(ctr.x-dx/L*L*.35,5,ctr.z-dz/L*L*.35);}
+  else{controls.target.set(ctr.x,5,ctr.z);camera.position.set(ctr.x+.01,5,ctr.z+.5);}controls.update();}
 $('#v-doll').onclick=camDoll;$('#v-in').onclick=camIn;
 
+
+/* ============ AI PLAN READER (Claude API) ============ */
+const AI_MODEL='claude-opus-5-5';
+const AI_KEY='mms-anthropic-key';
+try{$('#ai-key').value=localStorage.getItem(AI_KEY)||'';}catch(e){}
+$('#ai-keysave').onclick=()=>{try{localStorage.setItem(AI_KEY,$('#ai-key').value.trim());status('API key saved on this computer');}catch(e){status('Could not save key');}};
+const AI_SYSTEM=`You read construction plans for Moulding & Millwork Supply (MMS), a door, window and millwork supplier. Your job is to turn a plan set into quote data that MMS staff will review and enter into their point-of-sale system.
+
+Extract every door opening, every window, and the wall-type legend.
+
+How to read the plans:
+- Start from the door schedule and window schedule. Use plan tags, callouts and elevations to fill gaps. Where the schedule and the drawing disagree, use the schedule and say so in "source".
+- Never guess a critical field. Plans are imperfect, so a VERIFY that staff can check is worth more than a confident guess. If handing is not shown or not clear, use VERIFY. Pairs, pockets, bifolds, bypass (double sliding) doors and cased openings take hand "NA".
+- Renovations: the legend may mark existing walls and no-work areas. Include only doors that are tagged or clearly new. List untagged or existing doors in notes so staff can confirm scope.
+- Convert handing as written: "R/H", "RH", "right hand inswing" → RH; the left equivalents → LH.
+- When handing is not written, read it from the plan symbol using the MMS convention: stand in the opening with your back to the hinge jamb. If the door swings open toward your left, it is LH; toward your right, RH. The same thing: stand on the side the door swings away from (the push side) facing it, hinges on your left = LH. Interior doors here are inswing, so the push side is usually the hall or more public room. For an outswing door (exterior or closet) the push side is the inside.
+- Reverse handing as written ("LHR"/"RHR", "left hand outswing") is named from the outside. Convert it to the MMS hand from the push side: LHR → RH, RHR → LH. Add a note with the handing exactly as written so staff can check it.
+- Walls can be mixed (for example 2x6 at the front and rear entries, 2x4 elsewhere). For each door, look at the wall it sits in and put "2x4 wall" or "2x6 wall" in jamb_note when you can tell.
+- Leave out garage overhead doors. Include garage-to-house doors and mark them fire_rated when the plans show or note a rating.
+- Sizes are in inches: 3'-0" = 36, 2'-8" = 32, 6'-8" = 80, 8'-0" = 96. For a pair, width_in is the full opening width (for example, a 4'-0" pair is 48).
+- When one schedule row covers several identical openings, return one row with qty set and all of their marks, comma-separated, in "mark".
+- Wall legend: find the wall-type legend, keynotes or wall sections and decide whether exterior and interior walls are 2x4 or 2x6. If you cannot tell, use VERIFY. Put the sheet or note you relied on in "evidence". Jambs follow walls (2x4 → 4-9/16, 2x6 → 6-9/16); if the schedule states a jamb, copy it into jamb_note.
+- Copy door style, material, hardware and glass notes into the text fields in short form, as staff would write them.
+- confidence: High when read straight from a schedule, Medium when inferred from the drawings, Low when unclear.
+- In "notes", list anything staff should know: unit types for multifamily, missing schedules, conflicts, illegible sheets.`;
+const S_STR={type:'string'},S_INT={type:'integer'};
+const AI_SCHEMA={type:'object',additionalProperties:false,required:['project_type','wall_legend','doors','windows','notes'],properties:{
+  project_type:{type:'string',enum:['Single-family','Remodel','Townhome','Multifamily','Commercial','Unknown']},
+  wall_legend:{type:'object',additionalProperties:false,required:['exterior','interior','evidence'],properties:{
+    exterior:{type:'string',enum:['2x4','2x6','VERIFY']},interior:{type:'string',enum:['2x4','2x6','VERIFY']},evidence:S_STR}},
+  doors:{type:'array',items:{type:'object',additionalProperties:false,
+    required:['mark','qty','width_in','height_in','kind','location','hand','style','jamb_note','fire_rated','hardware_note','room','source','confidence'],properties:{
+    mark:S_STR,qty:S_INT,width_in:S_INT,height_in:S_INT,
+    kind:{type:'string',enum:['swing','pair','pocket','bifold','bypass','cased']},location:{type:'string',enum:['interior','exterior']},
+    hand:{type:'string',enum:['LH','RH','VERIFY','NA']},style:S_STR,jamb_note:S_STR,fire_rated:{type:'boolean'},hardware_note:S_STR,room:S_STR,source:S_STR,
+    confidence:{type:'string',enum:['High','Medium','Low']}}}},
+  windows:{type:'array',items:{type:'object',additionalProperties:false,required:['mark','qty','width_in','height_in','type','room','source','confidence'],properties:{
+    mark:S_STR,qty:S_INT,width_in:S_INT,height_in:S_INT,type:S_STR,room:S_STR,source:S_STR,confidence:{type:'string',enum:['High','Medium','Low']}}}},
+  notes:{type:'array',items:S_STR}}};
+let Anthropic=null;
+async function aiRead(){
+  const key=$('#ai-key').value.trim();
+  if(!key){$('#ai-out').innerHTML='<span class="v">Enter an Anthropic API key first.</span> Create one at console.anthropic.com → API Keys.';return;}
+  if(!planDoc){$('#ai-out').textContent='Load a plan file first.';return;}
+  if(planDoc.size>30e6){$('#ai-out').innerHTML='<span class="v">This file is larger than 30 MB.</span> Split out the floor plan and schedule sheets, then try again.';return;}
+  const btn=$('#ai-read');btn.disabled=true;const t0=Date.now();
+  const tick=setInterval(()=>{$('#ai-out').innerHTML=`Reading <b>${esc(planDoc.name)}</b>… ${Math.round((Date.now()-t0)/1000)}s <br>Large plan sets can take a few minutes.`;},1000);
+  try{
+    if(!Anthropic)({default:Anthropic}=await import('https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.10.0/+esm'));
+    // The key stays on this computer and is sent only to the Anthropic API.
+    const client=new Anthropic({apiKey:key,dangerouslyAllowBrowser:true});
+    const block=planDoc.media==='application/pdf'
+      ?{type:'document',source:{type:'base64',media_type:'application/pdf',data:planDoc.b64}}
+      :{type:'image',source:{type:'base64',media_type:planDoc.media,data:planDoc.b64}};
+    const stream=client.beta.messages.stream({
+      model:AI_MODEL,max_tokens:64000,
+      betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+      output_config:{effort:'high',format:{type:'json_schema',schema:AI_SCHEMA}},
+      system:AI_SYSTEM,
+      messages:[{role:'user',content:[block,{type:'text',text:'Read this plan set and return the door, window and wall-legend takeoff.'}]}]});
+    const msg=await stream.finalMessage();
+    if(msg.stop_reason==='refusal')throw new Error('The model declined this request'+(msg.stop_details?.explanation?': '+msg.stop_details.explanation:'.'));
+    if(msg.stop_reason==='max_tokens')throw new Error('The plan set was too large to finish in one pass. Split it into fewer sheets.');
+    const text=msg.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+    const out=JSON.parse(text);
+    const cost=(msg.usage.input_tokens*4+msg.usage.output_tokens*20)/1e6;
+    aiImport(out,cost,(Date.now()-t0)/1000);
+  }catch(err){
+    let m=err?.message||String(err);
+    if(Anthropic&&err instanceof Anthropic.AuthenticationError)m='The API key was rejected. Check it at console.anthropic.com.';
+    else if(Anthropic&&err instanceof Anthropic.PermissionDeniedError)m='This API key does not have access to '+AI_MODEL+'.';
+    else if(Anthropic&&err instanceof Anthropic.RateLimitError)m='Rate limited. Wait a minute and try again.';
+    else if(Anthropic&&err instanceof Anthropic.APIConnectionError)m='Could not reach the Anthropic API. Check the internet connection.';
+    $('#ai-out').innerHTML='<span class="v">AI read failed:</span> '+esc(m);
+  }finally{clearInterval(tick);btn.disabled=false;}
+}
+$('#ai-read').onclick=aiRead;
+$('#ai-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{const o=JSON.parse(await f.text());if(!Array.isArray(o.doors))throw new Error('No doors list in file');if(o.job)S.job=o.job;aiImport(o,0,0);}
+  catch(err){status('Could not import: '+err.message);}e.target.value='';};
+function mapStyle(txt,ext){const t=(txt||'').toLowerCase();
+  if(ext)return /vista|6[\s-]*lite/.test(t)?'vista':/logan|smooth|flush/.test(t)?'logan':'other';
+  return /2[\s-]*panel|two[\s-]*panel|logan|square top/.test(t)?'adv2p':'other';}
+function aiImport(o,cost,secs){
+  snap();S.doors=S.doors.filter(d=>!d.ai);S.windows=S.windows.filter(w=>!w.ai);
+  const L=o.wall_legend||{};
+  if(L.exterior&&L.exterior!=='VERIFY')S.legend.ext=L.exterior;
+  if(L.interior&&L.interior!=='VERIFY')S.legend.int=L.interior;
+  if(o.project_type&&o.project_type!=='Unknown')S.ptype=o.project_type;
+  const split=m=>String(m||'').split(/\s*,\s*/).filter(Boolean),used=new Set(),uniq=m=>{let u=m,i=2;while(used.has(u))u=`${m}-${i++}`;used.add(u);return u;};
+  for(const r of o.doors||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length),ext=r.location==='exterior';
+    const j=(r.jamb_note||'').toLowerCase(),wall=/6[\s-]*9\/16|2x6/.test(j)?'2x6':/4[\s-]*9\/16|2x4/.test(j)?'2x4':'auto';
+    const hwT=(r.hardware_note||'').toLowerCase(),hw=/black|blk/.test(hwT)?'BLK':/bronze|orb|brass|chrome|polished/.test(hwT)?'VERIFY':'SN';
+    for(let i=0;i<n;i++)S.doors.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:uniq(marks[i]||marks[0]||'AI'),x:null,y:null,
+      kind:r.kind,type:ext?'ext':'int',w:r.width_in,h:r.height_in,hand:r.kind==='swing'?(['LH','RH'].includes(r.hand)?r.hand:'VERIFY'):'',
+      fire:!!r.fire_rated,style:mapStyle(r.style,ext),wall,hw,hwFn:'auto',room:r.room||'',flip:false,
+      notes:[r.style,r.jamb_note,r.hardware_note].filter(Boolean).join(' · ')});}
+  for(const r of o.windows||[]){const marks=split(r.mark),n=Math.max(1,r.qty|0,marks.length);
+    for(let i=0;i<n;i++)S.windows.push({id:S.nextId++,ai:true,aiConf:r.confidence,mark:uniq(marks[i]||marks[0]||'W'),x:null,y:null,w:r.width_in,h:r.height_in,sill:24,room:r.room||'',notes:r.type||''});}
+  commit();
+  const nd=S.doors.filter(d=>d.ai).length,nw=S.windows.filter(w=>w.ai).length;
+  $('#ai-cost').textContent=cost?`≈ $${cost.toFixed(2)} · ${Math.round(secs)}s`:'Imported from takeoff file';
+  $('#ai-out').innerHTML=`<b>AI found ${nd} doors and ${nw} windows.</b><br>Wall legend: Ext <b>${esc(L.exterior)}</b> / Int <b>${esc(L.interior)}</b>${L.evidence?' · '+esc(L.evidence):''}`+
+    ((o.notes||[]).length?'<br>'+o.notes.map(n=>'• '+esc(n)).join('<br>'):'')+'<br>Open <b>2 · Takeoff &amp; Export</b> to review. Check every VERIFY item against the plan.';
+  status('AI read complete');}
+
 /* ============ INIT ============ */
+
+/* ============ TRAINING MODE ============ */
+const TRAIN_KEYS=[{"key":"jada","name":"Jada - 150 Griffin Dr (new house)","page":5,"doors":[{"id":"O01","sched":"2","room":"Primary closet","loc":"interior","size":"2468","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O02","sched":"6","room":"Primary bath","loc":"interior","size":"2668","kind":"pocket","hand":["NA"],"jamb":"Pocket frame","pend":false,"whySize":"Schedule #6: 30\" x 80\" = 2668.","whyKind":"Schedule #6 description: Hollow core Masonite 5-panel raised, pocket.","whyHand":"Pocket doors have no hand on the order. Answer NA.","whyJamb":"Pocket doors ship in a pocket frame kit, so there is no jamb depth to pick."},{"id":"O03","sched":"2","room":"Primary bath WC","loc":"interior","size":"2468","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O04","sched":"4","room":"Primary suite","loc":"interior","size":"2868","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #4: 32\" x 80\" = 2868.","whyKind":"Schedule #4 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O05","sched":"2","room":"Bedroom #2 closet","loc":"interior","size":"2468","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O06","sched":"4","room":"Bedroom #2","loc":"interior","size":"2868","kind":"swing","hand":["LH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #4: 32\" x 80\" = 2868.","whyKind":"Schedule #4 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O07","sched":"3","room":"Hall closet","loc":"interior","size":"4068","kind":"pair","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #3: 48\" x 80\" = 4068 (pair).","whyKind":"Schedule #3 description: Hollow core Masonite 5-panel raised, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O08","sched":"3","room":"Linen closet","loc":"interior","size":"4068","kind":"pair","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #3: 48\" x 80\" = 4068 (pair).","whyKind":"Schedule #3 description: Hollow core Masonite 5-panel raised, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O09","sched":"2","room":"Hall bath","loc":"interior","size":"2468","kind":"swing","hand":["LH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O10","sched":"4","room":"Bedroom #3","loc":"interior","size":"2868","kind":"swing","hand":["RH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #4: 32\" x 80\" = 2868.","whyKind":"Schedule #4 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O11","sched":"3","room":"Bedroom #3 closet","loc":"interior","size":"4068","kind":"pair","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #3: 48\" x 80\" = 4068 (pair).","whyKind":"Schedule #3 description: Hollow core Masonite 5-panel raised, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O12","sched":"5","room":"Jack & Jill bath","loc":"interior","size":"2468","kind":"pocket","hand":["NA"],"jamb":"Pocket frame","pend":false,"whySize":"Schedule #5: 28\" x 80\" = 2468.","whyKind":"Schedule #5 description: Hollow core Masonite 5-panel raised, pocket.","whyHand":"Pocket doors have no hand on the order. Answer NA.","whyJamb":"Pocket doors ship in a pocket frame kit, so there is no jamb depth to pick."},{"id":"O13","sched":"2","room":"Jack & Jill bath (north entry)","loc":"interior","size":"2468","kind":"swing","hand":["LH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O14","sched":"2","room":"Jack & Jill bath (south entry)","loc":"interior","size":"2468","kind":"swing","hand":["RH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O15","sched":"4","room":"Bedroom #4","loc":"interior","size":"2868","kind":"swing","hand":["RH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #4: 32\" x 80\" = 2868.","whyKind":"Schedule #4 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O16","sched":"3","room":"Bedroom #4 closet","loc":"interior","size":"4068","kind":"pair","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #3: 48\" x 80\" = 4068 (pair).","whyKind":"Schedule #3 description: Hollow core Masonite 5-panel raised, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O17","sched":"2","room":"Foyer coat closet","loc":"interior","size":"2468","kind":"swing","hand":["RH","VERIFY"],"jamb":"6-9/16","pend":true,"whySize":"Schedule #2: 28\" x 80\" = 2468.","whyKind":"Schedule #2 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x6 wall (hatched). 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O18","sched":"1","room":"Foyer - front entrance","loc":"exterior","size":"6080","kind":"pair","hand":["NA"],"jamb":"6-9/16","pend":false,"whySize":"Schedule #1: 72\" x 96\" = 6080 (pair).","whyKind":"Schedule #1 description: Fiberglass, owner to select, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x6 wall (hatched). 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O19","sched":"4","room":"Pantry","loc":"interior","size":"2868","kind":"swing","hand":["LH","VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #4: 32\" x 80\" = 2868.","whyKind":"Schedule #4 description: Hollow core Masonite 5-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH. This one is hard to read on the plan, so VERIFY is also accepted.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O20","sched":"7","room":"Dining - rear entrance","loc":"exterior","size":"5080","kind":"pair","hand":["NA"],"jamb":"6-9/16","pend":false,"whySize":"Schedule #7: 60\" x 96\" = 5080 (pair).","whyKind":"Schedule #7 description: Fiberglass full lite French, prehung double, built-in mini blinds.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x6 wall (hatched). 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O21","sched":"8","room":"Laundry","loc":"interior","size":"3068","kind":"pocket","hand":["NA"],"jamb":"Pocket frame","pend":false,"whySize":"Schedule #8: 36\" x 80\" = 3068.","whyKind":"Schedule #8 description: Hollow core Masonite 5-panel raised, pocket.","whyHand":"Pocket doors have no hand on the order. Answer NA.","whyJamb":"Pocket doors ship in a pocket frame kit, so there is no jamb depth to pick."},{"id":"O22","sched":"9","room":"Laundry (from garage)","loc":"exterior","size":"3068","kind":"swing","hand":["RH"],"jamb":"4-9/16","pend":true,"whySize":"Schedule #9: 36\" x 80\" = 3068.","whyKind":"Schedule #9 description: 20-min rated steel 2-panel raised, prehung single, self-closing (note 6).","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH.","whyJamb":"Wall at this door: 2x4 30-min rated wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O23","sched":"10","room":"Outdoor bath","loc":"exterior","size":"2468","kind":"swing","hand":["RH"],"jamb":"4-9/16","pend":true,"whySize":"Schedule #10: 28\" x 80\" = 2468.","whyKind":"Schedule #10 description: 20-min rated steel 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O24","sched":"11","room":"Storage room (exterior)","loc":"exterior","size":"3068","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":true,"whySize":"Schedule #11: 36\" x 80\" = 3068.","whyKind":"Schedule #11 description: Fiberglass 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"O25","sched":"9","room":"Storage room (from garage)","loc":"exterior","size":"3068","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":true,"whySize":"Schedule #9: 36\" x 80\" = 3068.","whyKind":"Schedule #9 description: 20-min rated steel 2-panel raised, prehung single, self-closing (note 6).","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."}],"totals":{"doors":25,"windows":11,"sets":17,"casing":27,"base":37}},{"key":"riley","name":"RILEY - renovation + 2nd floor","page":5,"doors":[{"id":"R01","sched":"02","room":"Renovate living area - rear entrance","loc":"exterior","size":"6068","kind":"pair","hand":["NA"],"jamb":"Measure","pend":false,"whySize":"Schedule #02: 72\" x 80\" = 6068 (pair).","whyKind":"Schedule #02 description: Fiberglass full lite French, prehung double.","whyHand":"Pair doors have no hand on the order. Answer NA.","whyJamb":"Existing wall: the legend shows it is not new framing. Measure the jamb on site."},{"id":"R02","sched":"03","room":"Enlarged bedroom #2","loc":"interior","size":"2868","kind":"swing","hand":["VERIFY"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #03: 32\" x 80\" = 2868.","whyKind":"Schedule #03 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"The swing is not clear on this plan. MMS rule: never guess. Mark VERIFY and send an RFI.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R03","sched":"04","room":"Closet under stair","loc":"interior","size":"2468","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #04: 28\" x 80\" = 2468.","whyKind":"Schedule #04 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R04","sched":"04","room":"Renovate bathroom","loc":"interior","size":"2468","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #04: 28\" x 80\" = 2468.","whyKind":"Schedule #04 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R05","sched":"05","room":"Enlarged closet (primary suite)","loc":"interior","size":"2468","kind":"pocket","hand":["NA"],"jamb":"Pocket frame","pend":false,"whySize":"Schedule #05: 28\" x 80\" = 2468.","whyKind":"Schedule #05 description: Hollow core Masonite 2-panel raised, single pocket.","whyHand":"Pocket doors have no hand on the order. Answer NA.","whyJamb":"Pocket doors ship in a pocket frame kit, so there is no jamb depth to pick."},{"id":"R06","sched":"03","room":"2nd floor bedroom (west, labeled \"Bedroom #3\")","loc":"interior","size":"2868","kind":"swing","hand":["RH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #03: 32\" x 80\" = 2868.","whyKind":"Schedule #03 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R07","sched":"03","room":"2nd floor bedroom #3 (east)","loc":"interior","size":"2868","kind":"swing","hand":["LH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #03: 32\" x 80\" = 2868.","whyKind":"Schedule #03 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your left, so it is LH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R08","sched":"04","room":"2nd floor bathroom","loc":"interior","size":"2468","kind":"swing","hand":["RH"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #04: 28\" x 80\" = 2468.","whyKind":"Schedule #04 description: Hollow core Masonite 2-panel raised, prehung single.","whyHand":"Stand in the opening with your back to the hinge jamb. The door swings open to your right, so it is RH.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R09","sched":"06","room":"2nd floor bedroom (west) closet","loc":"interior","size":"5068","kind":"bypass","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #06: 60\" x 80\" = 5068.","whyKind":"Schedule #06 description: Hollow core Masonite 2-panel raised, double sliding (bypass).","whyHand":"Bypass doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R10","sched":"06","room":"2nd floor bedroom #3 closet 1","loc":"interior","size":"5068","kind":"bypass","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #06: 60\" x 80\" = 5068.","whyKind":"Schedule #06 description: Hollow core Masonite 2-panel raised, double sliding (bypass).","whyHand":"Bypass doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."},{"id":"R11","sched":"06","room":"2nd floor bedroom #3 closet 2","loc":"interior","size":"5068","kind":"bypass","hand":["NA"],"jamb":"4-9/16","pend":false,"whySize":"Schedule #06: 60\" x 80\" = 5068.","whyKind":"Schedule #06 description: Hollow core Masonite 2-panel raised, double sliding (bypass).","whyHand":"Bypass doors have no hand on the order. Answer NA.","whyJamb":"Wall at this door: 2x4 wall. 2x4 wall = 4-9/16 jamb, 2x6 wall = 6-9/16 jamb."}],"totals":{"doors":11,"windows":8,"sets":7,"casing":14,"base":25}}];
+const TRULES=[
+ ['Count','Count doors from the schedule, then find every tag on the plan. The two counts must match. Overhead and roll-up doors are excluded.'],
+ ['Size','Size comes from the schedule: width and height in feet and inches. 2\'-8" x 6\'-8" = 2868. A pair writes the full opening (6068 PR).'],
+ ['Kind','Swing, pair, pocket, bifold, bypass (double sliding) or cased opening, from the schedule description.'],
+ ['Hand','Stand in the opening with your back to the hinge jamb. Door swings open to your left = LH, to your right = RH. Pairs, pockets, bifolds, bypass and cased openings = NA.'],
+ ['Jamb','The jamb follows the wall at that door. 2x4 = 4-9/16. 2x6 (often hatched in the legend) = 6-9/16. Existing wall = measure on site. Pocket = frame kit.'],
+ ['Never guess','If the plan is unclear, mark VERIFY and write an RFI. A VERIFY costs a phone call. A wrong door costs a return.'],
+ ['Casing','One 5-piece set trims both sides of one door up to 3/0. Exterior doors and bypass closets are cased on one side. Wider openings and windows use loose 17\' sticks: door side 2H+W+6", window 4-sided 2H+2W+8", 3-sided 2H+W.'],
+ ['Base','Room perimeter minus door openings, cabinets, tubs, vanities and showers. Renovations: work areas only.'],
+ ['Waste','Add 10% to loose trim, then round up to whole sticks (base 16\', casing 17\').'],
+ ['Hardware','Bath = privacy. Other interior swing doors = passage. Exterior = entry + deadbolt. Inactive pair leaf = dummy.'],
+ ['Windows','Check every size against the Advantage list. Bedroom windows must meet egress before you suggest a stock size.']];
+const TKEY='mms-training-v1',TLOG='mms-training-log';
+let TR={name:'',plan:TRAIN_KEYS[0].key,ans:{}};try{Object.assign(TR,JSON.parse(localStorage.getItem(TKEY)||'{}'));}catch(e){}
+const tSave=()=>{try{localStorage.setItem(TKEY,JSON.stringify(TR))}catch(e){}};
+const tLog=()=>{try{return JSON.parse(localStorage.getItem(TLOG)||'[]')}catch(e){return[]}};
+const tKey=()=>TRAIN_KEYS.find(k=>k.key===TR.plan)||TRAIN_KEYS[0];
+const tAns=()=>(TR.ans[TR.plan]??={doors:{},totals:{}});
+const normSize=v=>String(v||'').replace(/pr/i,'').replace(/[^0-9]/g,'');
+const tSel=(f,id,v,opts)=>`<select data-tf="${f}" data-id="${id}"><option value="">—</option>${opts.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>`;
+function renderTrain(){
+  $('#tr-name').value=TR.name||'';
+  $('#tr-plan').innerHTML=TRAIN_KEYS.map(k=>`<option value="${k.key}"${k.key===TR.plan?' selected':''}>${esc(k.name)}</option>`).join('');
+  const K=tKey(),A=tAns();
+  $('#tr-sheet').innerHTML=`<div class="note">Plan page ${K.page}. ${K.doors.length} openings to fill in. Room names are given so you can find each door; everything else comes from the plan.</div>
+  <table><tr><th>Opening</th><th>Room</th><th>Size</th><th>Kind</th><th>Hand</th><th>Jamb</th></tr>
+  ${K.doors.map(d=>{const a=A.doors[d.id]||{};return`<tr id="tr-${d.id}"><td><b>${d.id}</b><br><span style="color:var(--mute)">Sched #${esc(d.sched)} · ${d.loc}</span></td><td>${esc(d.room)}</td>
+   <td><input class="sz" data-tf="size" data-id="${d.id}" value="${esc(a.size||'')}" placeholder="2868"></td>
+   <td>${tSel('kind',d.id,a.kind,['swing','pair','pocket','bifold','bypass','cased'])}</td>
+   <td>${tSel('hand',d.id,a.hand,['LH','RH','NA','VERIFY'])}</td>
+   <td>${tSel('jamb',d.id,a.jamb,['4-9/16','6-9/16','Pocket frame','Measure'])}</td></tr>`;}).join('')}</table>
+  <h3>Job totals</h3><div class="row">${[['doors','Doors in scope'],['windows','Windows'],['sets','Casing sets'],['casing','Loose casing 17\' sticks'],['base','Base 16\' sticks']]
+   .map(([f,l])=>`<label>${l}<input type="number" data-tt="${f}" value="${esc(A.totals[f]??'')}"></label>`).join('')}</div>`;
+  $$('#tr-sheet [data-tf]').forEach(el=>el.onchange=()=>{(A.doors[el.dataset.id]??={})[el.dataset.tf]=el.value;tSave();});
+  $$('#tr-sheet [data-tt]').forEach(el=>el.onchange=()=>{A.totals[el.dataset.tt]=el.value;tSave();});
+  $('#tr-rules').innerHTML=`<ol class="rules">${TRULES.map(([t,x])=>`<li><b>${t}.</b> ${esc(x)}</li>`).join('')}</ol>`;
+  renderTLog();}
+function gradeTrain(){
+  const K=tKey(),A=tAns(),miss={Size:0,Kind:0,Hand:0,Jamb:0,Totals:0};
+  const filled=K.doors.filter(d=>Object.values(A.doors[d.id]||{}).some(v=>v)).length;
+  if(filled<K.doors.length/2){$('#tr-result').innerHTML=`<div class="note warn">Fill in at least half the openings before grading (${filled} of ${K.doors.length} so far).</div>`;return;}let right=0,total=0;const why=[];
+  for(const d of K.doors){const a=A.doors[d.id]||{},row=$('#tr-'+d.id);
+    const checks=[['Size',normSize(a.size)===d.size,d.size,d.whySize],['Kind',a.kind===d.kind,d.kind,d.whyKind],['Hand',d.hand.includes(a.hand),d.hand.join(' or '),d.whyHand]];
+    if(!d.pend)checks.push(['Jamb',a.jamb===d.jamb,d.jamb,d.whyJamb]);
+    let bad=0;for(const[f,ok,ans,w]of checks){total++;if(ok)right++;else{bad++;miss[f]++;why.push([d.id,f,a[f.toLowerCase()]||'blank',ans,w]);}}
+    if(row)row.className=bad?'tr-bad':d.pend?'tr-pend':'tr-ok';}
+  const T=K.totals,tol={doors:0,windows:0,sets:0,casing:.1,base:.1},TL={doors:'Doors',windows:'Windows',sets:'Casing sets',casing:'Casing sticks',base:'Base sticks'};
+  for(const f in T){total++;const v=+A.totals[f],ok=A.totals[f]!==''&&A.totals[f]!=null&&Math.abs(v-T[f])<=Math.max(tol[f]*T[f],0)+1e-9;
+    if(ok)right++;else{miss.Totals++;why.push(['Total',TL[f],A.totals[f]||'blank',tol[f]?`${T[f]} (±10% ok)`:String(T[f]),TRULES.find(r=>r[0]===({doors:'Count',windows:'Windows',sets:'Casing',casing:'Casing',base:'Base'})[f])[1]]);}}
+  const score=Math.round(100*right/total),pass=score>=95;
+  $('#tr-result').innerHTML=`<div class="kpis"><div class="kpi"><b>${score}%</b><span>${right} of ${total} right</span></div>
+   ${Object.entries(miss).map(([f,n])=>`<div class="kpi"><b>${n}</b><span>${f} misses</span></div>`).join('')}</div>
+   <div class="note ${pass?'':'warn'}">${pass?'Pass. 95% or better.':'Not yet. The goal is 95%. Read each miss below, fix it on the sheet, and grade again.'}${K.doors.some(d=>d.pend)?' Amber rows: jamb not graded until JLee confirms the answer key.':''}</div>
+   ${why.length?`<table><tr><th>Opening</th><th>Field</th><th>You</th><th>Answer</th></tr>${why.map(([o,f,y,a,w])=>`<tr><td>${esc(o)}</td><td>${esc(f)}</td><td class="v">${esc(y)}</td><td><b>${esc(a)}</b><p class="why">${esc(w)}</p></td></tr>`).join('')}</table>`:''}`;
+  const log=tLog();log.push({date:(d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`)(new Date()),name:TR.name||'(no name)',plan:K.name,score,...miss});
+  try{localStorage.setItem(TLOG,JSON.stringify(log.slice(-500)))}catch(e){}renderTLog();}
+function renderTLog(){const log=tLog();
+  if(!log.length){$('#tr-log').innerHTML='<div class="note">No graded attempts yet. Each grade is logged here so you can see who is improving and which rules get missed most.</div>';return;}
+  const tot={Size:0,Kind:0,Hand:0,Jamb:0,Totals:0};for(const r of log)for(const f in tot)tot[f]+=r[f]||0;
+  const top=Object.entries(tot).sort((a,b)=>b[1]-a[1]);
+  $('#tr-log').innerHTML=`<div class="note">Most missed across all attempts: ${top.filter(t=>t[1]).map(([f,n])=>`<b>${f}</b> ${n}`).join(' · ')||'none'}. Teach these first.</div>
+   <table><tr><th>Date</th><th>Trainee</th><th>Plan</th><th class="n">Score</th><th class="n">Size</th><th class="n">Kind</th><th class="n">Hand</th><th class="n">Jamb</th><th class="n">Totals</th></tr>
+   ${log.slice(-15).reverse().map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.name)}</td><td>${esc(r.plan)}</td><td class="n">${r.score}%</td>${['Size','Kind','Hand','Jamb','Totals'].map(f=>`<td class="n">${r[f]||0}</td>`).join('')}</tr>`).join('')}</table>`;}
+$('#tr-name').onchange=e=>{TR.name=e.target.value.trim();tSave();};
+$('#tr-plan').onchange=e=>{TR.plan=e.target.value;tSave();$('#tr-result').innerHTML='';renderTrain();};
+$('#tr-load').onclick=()=>{$('#page').value=tKey().page;$('#file').click();};
+$('#tr-grade').onclick=gradeTrain;
+$('#tr-clear').onclick=()=>{delete TR.ans[TR.plan];tSave();$('#tr-result').innerHTML='';renderTrain();};
+$('#tr-export').onclick=()=>{const log=tLog(),h=['date','name','plan','score','Size','Kind','Hand','Jamb','Totals'];
+  const csv=[h,...log.map(r=>h.map(k=>r[k]??''))].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='mms-training-log.csv';a.click();};
 window.addEventListener('resize',resize);setTool('select');resize();fit();refresh();
 if(!S.rooms.length)status('Load a PDF plan or click “Load demo plan” to start');
 </script>
